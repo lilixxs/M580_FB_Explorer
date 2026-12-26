@@ -2,8 +2,7 @@
 
 [简体中文](README.md) | [English](README.en.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
 
-> [!NOTE]
-> The following content was translated using AI.
+> **Note:** The following content was translated using AI.
 
 A browser-based viewer and editor for Schneider M580 Control Expert exchange files. This README is also the sole source of in-app help.
 
@@ -95,7 +94,7 @@ Variables group by IN, OUT, IN_OUT, PUBLIC, PRIVATE, and GLOBAL. GLOBAL correspo
 
 Enter a variable name, type, address, initial value, or comment in the search box. The search expands matching groups. Click a group header to collapse the group.
 
-Click "Add" to create a variable. Click "Edit" to change a variable. Click "Delete" and confirm to remove a variable. Click the up and down arrows to reorder variables of the same kind. The pin number PositionPin recalculates in order.
+Click "Add" to create a variable. Click "Edit" to change a variable. Click "Del" and confirm to remove a variable. Click the up and down arrows to reorder variables of the same kind. The pin number PositionPin recalculates in order.
 
 ![Type picker](docs/images/en/type-picker.png)
 
@@ -125,18 +124,18 @@ Call parsing is not syntax compilation. The page does not check all function sig
 | --- | --- |
 | Find | Ctrl+F, toolbar, context menu |
 | Replace | Ctrl+H, toolbar, context menu |
-| Go to line:column | Ctrl+G or the line:column box |
+| Go to line:column | Ctrl+G, the line:column box, context menu |
 | Format | Shift+Alt+F, toolbar, context menu |
 | Insert IF / FOR / WHILE | Toolbar, context menu |
 | Function/function block call | Toolbar, context menu |
-| Save and parse | Ctrl+S or the save button |
+| Save and parse | Ctrl+S, the save button, context menu |
 | Auto completion | While you type, or Ctrl+Space |
 
 Auto completion includes keywords, current variables, built-in common functions (currently 21 hardcoded entries in src/core/st.ts, not yet shared with the JSON function libraries), and statement templates. The formatter arranges supported ST structures only. It does not replace a full IEC 61131-3 compiler.
 
 Saving in the editor writes to page memory only. A save does not modify the original file on disk. Click "Export .xdb" in the top bar to download the modified file.
 
-After you save and re-parse, the "unsaved" mark of the current section disappears. The "changed" mark in the top bar means that you have not exported yet. It does not disappear when you save a section.
+After you save and re-parse, the "Unsaved" mark of the current section disappears. The "Modified" mark in the top bar means that you have not exported yet. It does not disappear when you save a section.
 
 The "Function/function block call" dialog has a category column and an item column. The dialog supports search, functions, function blocks, sections of the current document, and custom calls. The insert position is the editor selection or the cursor at the time you open the dialog.
 
@@ -150,7 +149,7 @@ When Monaco fails to load, the page shows an error and switches to a text box. T
 
 ## 9. Export rules
 
-The exporter follows the project XML rules from section 4 of the development workspace AGENTS.md. See the repository [requirements](docs/requirements.md) for the export constraints.
+The exporter follows the project XML rules from section 4 of the local development workspace file AGENTS.md (ignored via .gitignore and not tracked in the public repository). Refer to the repository [requirements](docs/requirements.md) as the authoritative source for export constraints.
 
 - STSource allows executable statements only. The current exporter removes VAR declaration blocks and shows a warning. This removal does not create variables. Add the variables to the variable table first to avoid declaration loss.
 - Input, output, and in-out parameters write into their matching containers. PositionPin increments from 1.
@@ -166,7 +165,7 @@ When an export produces warnings, the page shows the full warning text in the "E
 
 Control Expert import, compilation, and physical PLC communication tests are not executed.
 
-Automatic alignment, declaration removal, rebuilding .xdb from scratch, and merging multiple FBSource nodes describe the current implementation. They do not satisfy the export-rejection, lossless write-back, or multi-scope rejection requirements. Review the export notes and generated XML. See the [requirements](docs/requirements.md) for these implementation gaps.
+Automatic alignment, declaration removal, rebuilding .xdb from scratch, and merging multiple FBSource nodes describe the current implementation. They do not satisfy the export-rejection, lossless write-back, or multi-scope rejection requirements. Review the export notes and generated XML. See the [requirements](docs/requirements.md#9-帮助文档) for these implementation gaps.
 
 ## 10. Reserved MCP interface
 
