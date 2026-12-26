@@ -98,7 +98,7 @@ The document check verifies five-language navigation and button names. It checks
 
 ### Data boundaries
 
-Libraries are in `src/data/functionLibraries/`. The loader is `src/core/functionLibrary.ts`. The editor and call dialog share JSON entries. Rebuild after a JSON change. The application does not download libraries from the network.
+Libraries are in `src/data/functionLibraries/` and are loaded by `src/core/functionLibrary.ts`. Currently, the call dialog reads these JSON files, while code editor auto-completion still reads the 21 hardcoded `ST_FUNCTION_COMPLETIONS` entries in `src/core/st.ts`; the two do not yet share the same JSON data source. Rebuild after a JSON change. The application does not download libraries from the network.
 
 `base.json` is a legacy completion snapshot, not a complete official library. Communication functions are not part of the Standard Block Library.
 
@@ -154,7 +154,7 @@ Add a JSON file to `src/data/functionLibraries/`. This directory accepts functio
 - EFB completions retain the type name. The call dialog must use a declared instance or explicitly create one before insertion.
 - Do not put real PLC addresses, secrets, or user-file content in JSON.
 
-After adding a library, update completion, call-dialog, and call-analysis tests. Update requirements and all five READMEs, then run all checks.
+After adding a library, update library-loading, call-dialog, and call-analysis tests (update editor completion tests only if you also modify `ST_FUNCTION_COMPLETIONS` in `src/core/st.ts`). Update requirements and all five READMEs, then run all checks.
 
 ### Modify variable types
 

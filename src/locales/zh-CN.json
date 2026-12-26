@@ -165,7 +165,7 @@
     "customTypeNotice": "自定义或扩展类型：本轮未核实目标平台支持，请在 Control Expert 中确认。",
     "address": "拓扑地址",
     "addressPlaceholder": "例如 %MW100（可留空）",
-    "addressHint": "32 位变量必须绑定偶数 %MW 地址。页面不会自动修改地址。",
+    "addressHint": "32 位变量必须绑定偶数 %MW 地址；表单输入时不自动改写，但导出 .xdb 时导出器会自动将无后缀奇数 %MW 地址对齐至下一个偶数地址并显示警告。",
     "defaultValue": "默认值",
     "defaultValuePlaceholder": "全局变量默认值，例如 0",
     "initValue": "初值",

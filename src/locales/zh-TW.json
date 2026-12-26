@@ -165,7 +165,7 @@
     "customTypeNotice": "自訂或擴充類型：本輪未核實目標平台支援，請在 Control Expert 中確認。",
     "address": "拓撲位址",
     "addressPlaceholder": "例如 %MW100（可留空）",
-    "addressHint": "32 位元變數必須綁定偶數 %MW 位址。頁面不會自動修改位址。",
+    "addressHint": "32 位元變數必須綁定偶數 %MW 位址；表單輸入時不自動改寫，但匯出 .xdb 時匯出器會自動將無後綴奇數 %MW 位址對齊至下一個偶數位址並顯示警告。",
     "defaultValue": "預設值",
     "defaultValuePlaceholder": "全域變數預設值，例如 0",
     "initValue": "初值",

@@ -165,7 +165,7 @@
     "customTypeNotice": "사용자 정의 또는 확장 유형입니다. 이번 검증에서는 대상 플랫폼의 지원을 확인하지 않았으므로 Control Expert에서 확인하십시오.",
     "address": "토폴로지 주소",
     "addressPlaceholder": "예: %MW100(비워 둘 수 있음)",
-    "addressHint": "32비트 변수는 짝수 %MW 주소에 바인딩해야 합니다. 페이지는 주소를 자동으로 수정하지 않습니다.",
+    "addressHint": "32비트 변수는 짝수 %MW 주소에 바인딩해야 합니다. 양식 입력 시에는 자동으로 변경되지 않지만, .xdb 내보내기 시 접미사 없는 홀수 %MW 주소는 다음 짝수 주소로 자동 정렬되고 경고가 표시됩니다.",
     "defaultValue": "기본값",
     "defaultValuePlaceholder": "전역 변수 기본값, 예: 0",
     "initValue": "초기값",
