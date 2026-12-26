@@ -42,7 +42,7 @@ The page edits one document at a time. A new import replaces the current documen
 
 After a successful import, the page clears search text and collapse state.
 
-The page supports .xdb files with a single FBSource, .xst section files, and .xsy variable table files. Multiple function block scopes do not merge yet. The page rejects structures that it cannot process safely and shows the reason.
+Importing .xdb files with a single FBSource, .xst section files, and .xsy variable table files is recommended. The current parser does not reject files containing multiple FBSource nodes; instead, it merges variables and sections from all FBSource nodes and reads metadata from the first FBSource only. Avoid importing multi-function-block files to prevent scope crosstalk. For unsupported root elements or invalid XML, the page rejects the import and shows the reason.
 
 A non-ST section shows read-only XML text. The page does not convert diagram languages to ST.
 
@@ -131,7 +131,7 @@ Call parsing is not syntax compilation. The page does not check all function sig
 | Save and parse | Ctrl+S, the save button, context menu |
 | Auto completion | While you type, or Ctrl+Space |
 
-Auto completion includes keywords, current variables, common functions, and statement templates. The formatter arranges supported ST structures only. It does not replace a full IEC 61131-3 compiler.
+Auto completion includes keywords, current variables, built-in common functions (currently 21 hardcoded entries in src/core/st.ts, not yet shared with the JSON function libraries), and statement templates. The formatter arranges supported ST structures only. It does not replace a full IEC 61131-3 compiler.
 
 Saving in the editor writes to page memory only. A save does not modify the original file on disk. Click "Export .xdb" in the top bar to download the modified file.
 
@@ -141,7 +141,7 @@ The "Function/function block call" dialog has a category column and an item colu
 
 An EFB must use an instance. Select an existing instance of the same type, or enter a new instance name and confirm the creation of a PRIVATE variable before you insert. Check the parameters and the call position after the insert. A section name call does not guarantee fit for every task context.
 
-The function and variable type data comes from the JSON files under src/data/functionLibraries/. A base snapshot is not a complete official manual. Each library states its source and coverage. See the [contribution guide](CONTRIBUTING.en.md) for maintenance steps. Rebuild after you change a JSON file.
+The call dialog function catalog and variable type data come from the JSON files under src/data/functionLibraries/ (editor auto completion currently still uses its built-in hardcoded list and does not yet share this JSON data source). A base snapshot is not a complete official manual. Each library states its source and coverage. See the [contribution guide](CONTRIBUTING.en.md) for maintenance steps. Rebuild after you change a JSON file.
 
 The Standard library material comes from 33002519.20 (09/2020, for Control Expert 15.0 and later). The repository stores the catalog separately. The call list contains verified specific functions only. The variable type descriptions come from 35006144.27. Extended types in old presets do not state verified M580 support. Unity Pro V13.1 compatibility remains unverified.
 
@@ -157,7 +157,7 @@ The exporter follows the project XML rules from section 4 of the local developme
 - The exporter omits empty topologicalAddress and comment values.
 - The exporter expands self-closing tags.
 - A 32-bit %MW variable must bind an even address. The current exporter aligns odd addresses without a suffix and shows a warning. It does not reject the export for this reason.
-- A .xdb write-back keeps unedited extension nodes and attributes.
+- The current exporter rebuilds FBExchangeFile from scratch (using a fixed fileHeader and three standard attribute elements) and does not preserve unedited extension nodes or custom attributes from the original file.
 
 An export from .xst or .xsy to .xdb is a structure conversion. GLOBAL variables convert to PRIVATE. The page shows a conversion warning. The task context of a section does not become a PLC task. Check the conversion result.
 
@@ -165,7 +165,7 @@ When an export produces warnings, the page shows the full warning text in the "E
 
 Control Expert import, compilation, and physical PLC communication tests are not executed.
 
-Automatic alignment and declaration removal describe the current implementation. They do not satisfy the export-rejection requirements. Review the export notes and generated XML. See the [requirements](docs/requirements.md#9-帮助文档) for these implementation gaps.
+Automatic alignment, declaration removal, rebuilding .xdb from scratch, and merging multiple FBSource nodes describe the current implementation. They do not satisfy the export-rejection, lossless write-back, or multi-scope rejection requirements. Review the export notes and generated XML. See the [requirements](docs/requirements.md#9-帮助文档) for these implementation gaps.
 
 ## 10. Reserved MCP interface
 
