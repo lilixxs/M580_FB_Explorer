@@ -98,7 +98,7 @@ node scripts/check-localized-docs.mjs
 
 ### 数据边界
 
-函数库位于 `src/data/functionLibraries/`。加载器位于 `src/core/functionLibrary.ts`。编辑器和调用弹窗共享 JSON 条目。修改 JSON 后必须重新构建。网页不从网络下载函数库。
+函数库位于 `src/data/functionLibraries/`，由 `src/core/functionLibrary.ts` 加载。当前调用弹窗读取这些 JSON 函数库，代码编辑器自动补全仍读取 `src/core/st.ts` 中硬编码的 `ST_FUNCTION_COMPLETIONS`（21 项），两者尚未共享同一 JSON 数据源。修改 JSON 后必须重新构建。网页不从网络下载函数库。
 
 `base.json` 保存旧补全项快照，不代表完整官方基础库。通信函数不属于 Standard Block Library。
 
@@ -154,7 +154,7 @@ node scripts/check-localized-docs.mjs
 - EFB 补全保留类型名。调用弹窗必须使用已声明实例，或明确创建实例后再插入。
 - 不要在 JSON 中包含真实 PLC 地址、密钥或用户文件内容。
 
-新增库后，更新补全、调用弹窗和调用解析测试。按文档更新规则同步需求和五语 README，再运行全部检查。
+新增库后，更新函数库加载、调用弹窗和调用解析测试（若同时修改了 `src/core/st.ts` 的 `ST_FUNCTION_COMPLETIONS`，再同步更新编辑器补全测试）。按文档更新规则同步需求和五语 README，再运行全部检查。
 
 ### 修改变量类型
 

@@ -165,7 +165,7 @@
     "customTypeNotice": "Custom or extended type: the target platform support was not verified this round; confirm it in Control Expert.",
     "address": "Topological address",
     "addressPlaceholder": "For example %MW100 (optional)",
-    "addressHint": "A 32-bit variable must bind an even %MW address. The page never changes an address on its own.",
+    "addressHint": "A 32-bit variable must bind an even %MW address; the form does not rewrite it while editing, but exporting .xdb automatically aligns an odd %MW address without a suffix to the next even address and shows a warning.",
     "defaultValue": "Default value",
     "defaultValuePlaceholder": "Global variable default value, for example 0",
     "initValue": "Initial value",
