@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Button as TButton, Dialog as TDialog } from 'tdesign-vue-next'
+import { Button as TButton } from 'tdesign-vue-next/es/button'
+import { Dialog as TDialog } from 'tdesign-vue-next/es/dialog'
 import { addVariable } from '../actions'
 import { t } from '../i18n'
 import { localize } from '../localize'

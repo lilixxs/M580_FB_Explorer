@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { DEMO_FILES } from './data/demo'
+import { loadDemoXml } from './data/demo'
 import { t } from './i18n'
 import { ExportValidationError, buildXdb } from './core/exportXdb'
 import { createEmptyDocument, validateBlockName } from './core/newDocument'
@@ -89,9 +89,19 @@ function applyDocument(parsed: ParsedDocument): void {
   refreshCalls()
 }
 
-export function loadDemoFile(index: number): boolean {
-  const file = DEMO_FILES[index] ?? DEMO_FILES[0]
-  return loadExchangeXml(file.xml, file.fileName)
+let demoLoadSeq = 0
+
+export async function loadDemoFile(index: number): Promise<boolean> {
+  const requestId = ++demoLoadSeq
+  try {
+    const file = await loadDemoXml(index)
+    if (requestId !== demoLoadSeq) return false
+    return loadExchangeXml(file.xml, file.fileName)
+  } catch (error) {
+    if (requestId !== demoLoadSeq) return false
+    setStatus(t('app.actions.importFailed', { error: (error as Error).message }), 'error')
+    return false
+  }
 }
 
 /**

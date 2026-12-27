@@ -1,6 +1,7 @@
 import type { McpHandlers, McpToolSchema } from './core/mcp'
 import { MCP_TOOL_SCHEMAS } from './core/mcp'
 import { buildSnippet, type SnippetKind } from './core/st'
+import { locale } from './i18n'
 import { activeSection, state } from './store'
 import type { CallRef, VariableCategory } from './types'
 import {
@@ -356,7 +357,12 @@ export function createMcpHandlers(): McpHandlers {
       return result
     },
 
-    m580_get_help: () => state.helpMarkdown,
+    m580_get_help: async () => {
+      const { loadHelpMarkdown } = await import('./data/helpContent')
+      const markdown = await loadHelpMarkdown(locale.value)
+      state.helpMarkdown = markdown
+      return markdown
+    },
 
     m580_jump: (input) => {
       const sectionId = asString(input, 'sectionId')

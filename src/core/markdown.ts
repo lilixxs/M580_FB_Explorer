@@ -1,4 +1,7 @@
 import MarkdownIt from 'markdown-it'
+import { escapeHtml } from './html'
+
+export { escapeHtml }
 
 /**
  * Render repository-document links on GitHub, where Markdown receives formatting instead of
@@ -16,15 +19,6 @@ const README_LANGUAGES: Readonly<Record<string, string>> = {
   'README.zh-TW.md': 'zh-TW',
   'README.ja.md': 'ja',
   'README.ko.md': 'ko'
-}
-
-export function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
 }
 
 // 禁止执行原始 HTML。链接使用 markdown-it 的协议校验。

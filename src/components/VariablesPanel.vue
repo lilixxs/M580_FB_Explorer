@@ -8,7 +8,7 @@ import {
   setAllCollapsed,
   toggleCategory
 } from '../actions'
-import { escapeHtml } from '../core/markdown'
+import { escapeHtml } from '../core/html'
 import { t } from '../i18n'
 import { state, visibleVariableGroups } from '../store'
 import type { VariableCategory, VariableDef } from '../types'
