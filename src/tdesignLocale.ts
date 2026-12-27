@@ -1,14 +1,59 @@
-import { computed } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import zhCN from 'tdesign-vue-next/es/locale/zh_CN'
-import enUS from 'tdesign-vue-next/es/locale/en_US'
-import zhTW from 'tdesign-vue-next/es/locale/zh_TW'
-import jaJP from 'tdesign-vue-next/es/locale/ja_JP'
-import koKR from 'tdesign-vue-next/es/locale/ko_KR'
-import { locale } from './i18n'
+import { locale, type LocaleCode } from './i18n'
 
-const configurations = { 'zh-CN': zhCN, en: enUS, 'zh-TW': zhTW, ja: jaJP, ko: koKR }
+interface TDesignLocalePack {
+  readonly dialog: Record<string, unknown>
+  readonly drawer: Record<string, unknown>
+}
+
+const localeLoaders: Partial<Record<LocaleCode, () => Promise<{ default: TDesignLocalePack }>>> = {
+  en: () => import('tdesign-vue-next/es/locale/en_US'),
+  'zh-TW': () => import('tdesign-vue-next/es/locale/zh_TW'),
+  ja: () => import('tdesign-vue-next/es/locale/ja_JP'),
+  ko: () => import('tdesign-vue-next/es/locale/ko_KR')
+}
+
+const localeCache = new Map<LocaleCode, TDesignLocalePack>([['zh-CN', zhCN]])
+const currentPack = shallowRef<TDesignLocalePack>(zhCN)
+let requestSeq = 0
+
+export async function loadTDesignLocale(target: LocaleCode): Promise<TDesignLocalePack> {
+  const cached = localeCache.get(target)
+  if (cached) return cached
+  const loader = localeLoaders[target]
+  if (!loader) return zhCN
+  const mod = await loader()
+  const pack = mod.default ?? zhCN
+  localeCache.set(target, pack)
+  return pack
+}
+
+watch(
+  locale,
+  (target) => {
+    const cached = localeCache.get(target)
+    if (cached) {
+      requestSeq += 1
+      currentPack.value = cached
+      return
+    }
+    const seq = ++requestSeq
+    void loadTDesignLocale(target)
+      .then((pack) => {
+        if (seq !== requestSeq || locale.value !== target) return
+        currentPack.value = pack
+      })
+      .catch(() => {
+        if (seq !== requestSeq) return
+        currentPack.value = zhCN
+      })
+  },
+  { immediate: true }
+)
+
 export const componentLocale = computed(() => {
-  const current = configurations[locale.value as keyof typeof configurations] ?? zhCN
+  const current = currentPack.value
   // These are the localized TDesign surfaces used by the application.
   return { dialog: { ...current.dialog }, drawer: { ...current.drawer } }
 })

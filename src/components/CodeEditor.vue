@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type * as Monaco from 'monaco-editor'
-import { Button as TButton, Input as TInput } from 'tdesign-vue-next'
+import { Button as TButton } from 'tdesign-vue-next/es/button'
+import { Input as TInput } from 'tdesign-vue-next/es/input'
 import FunctionCallDialog from './FunctionCallDialog.vue'
 import {
   formatActiveSection,

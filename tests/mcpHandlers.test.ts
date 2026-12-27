@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { loadExchangeXml } from '../src/actions'
 import { createMcpBridge } from '../src/core/mcp'
+import { setLocale } from '../src/i18n'
 import { createMcpHandlers, getMcpState } from '../src/mcpHandlers'
 import { state } from '../src/store'
 
@@ -400,5 +402,19 @@ describe('m580_fb_* bridge tools', () => {
     expect(write.ok).toBe(true)
     expect(state.doc!.sections[0].stSource).toBe('legacyCall();')
     expect(state.calls.map((call) => call.name)).toEqual(['fbPulse'])
+  })
+
+  it('m580_get_help lazily loads the active language README', async () => {
+    const bridge = createBridge()
+    await setLocale('zh-CN')
+    const zh = await bridge.callTool('m580_get_help')
+    expect(zh.ok).toBe(true)
+    expect(zh.result).toBe(readFileSync('README.md', 'utf8'))
+
+    await setLocale('en')
+    const en = await bridge.callTool('m580_get_help')
+    expect(en.ok).toBe(true)
+    expect(en.result).toBe(readFileSync('README.en.md', 'utf8'))
+    await setLocale('zh-CN')
   })
 })

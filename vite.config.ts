@@ -62,6 +62,11 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['tests/**/*.test.ts'],
-    restoreMocks: true
+    restoreMocks: true,
+    server: {
+      deps: {
+        inline: ['tdesign-vue-next']
+      }
+    }
   }
 })
