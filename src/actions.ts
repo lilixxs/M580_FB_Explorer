@@ -13,6 +13,7 @@ import type {
   CallRef,
   CallKind,
   ParsedDocument,
+  ProgramSection,
   ReferenceView,
   VariableCategory,
   VariableDef,
@@ -400,13 +401,17 @@ export function moveVariable(id: string, delta: number): void {
   state.dirty = true
 }
 
-function resolveCallTarget(name: string): { kind: CallKind; targetId: string; targetName: string } {
-  if (!state.doc) return { kind: 'unknown', targetId: '', targetName: name }
-  const variable = state.doc.variables.find((item) => item.name.toUpperCase() === name.toUpperCase())
+function resolveCallTarget(
+  name: string,
+  variableByName: ReadonlyMap<string, VariableDef>,
+  sectionByName: ReadonlyMap<string, ProgramSection>
+): { kind: CallKind; targetId: string; targetName: string } {
+  const upper = name.toUpperCase()
+  const variable = variableByName.get(upper)
   if (variable) return { kind: 'variable', targetId: variable.id, targetName: variable.name }
-  const section = state.doc.sections.find((item) => item.name.toUpperCase() === name.toUpperCase())
+  const section = sectionByName.get(upper)
   if (section) return { kind: 'section', targetId: section.id, targetName: section.name }
-  if (isBuiltinFunction(name)) return { kind: 'builtin', targetId: '', targetName: name.toUpperCase() }
+  if (isBuiltinFunction(upper)) return { kind: 'builtin', targetId: '', targetName: upper }
   return { kind: 'unknown', targetId: '', targetName: name }
 }
 
@@ -416,12 +421,25 @@ export function refreshCalls(): void {
     state.variableReferences = []
     return
   }
+  const variableByName = new Map<string, VariableDef>()
+  for (const variable of state.doc.variables) {
+    const key = variable.name.toUpperCase()
+    if (!variableByName.has(key)) variableByName.set(key, variable)
+  }
+  const sectionByName = new Map<string, ProgramSection>()
+  for (const section of state.doc.sections) {
+    const key = section.name.toUpperCase()
+    if (!sectionByName.has(key)) sectionByName.set(key, section)
+  }
   const calls: CallRef[] = []
   for (const section of state.doc.sections) {
     if (section.language !== 'ST') continue
+    const lines = section.stSource.split(/\r\n|\r|\n/)
     const rawCalls = extractRawCalls(section.stSource)
     rawCalls.forEach((raw, index) => {
-      const target = raw.owner ? resolveCallTarget(raw.owner) : resolveCallTarget(raw.name)
+      const target = raw.owner
+        ? resolveCallTarget(raw.owner, variableByName, sectionByName)
+        : resolveCallTarget(raw.name, variableByName, sectionByName)
       const displayName = raw.owner ? `${raw.owner}.${raw.name}` : raw.name
       let kind: CallKind = target.kind
       if (raw.owner && target.kind !== 'variable') kind = 'unknown'
@@ -434,7 +452,7 @@ export function refreshCalls(): void {
         displayName,
         line: raw.line,
         column: raw.column,
-        snippet: section.stSource.split(/\r\n|\r|\n/)[raw.line - 1]?.trim() ?? '',
+        snippet: lines[raw.line - 1]?.trim() ?? '',
         kind,
         targetName: target.targetName,
         targetId: target.targetId

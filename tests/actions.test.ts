@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { addVariable, deleteVariable, jumpToCall, jumpToReference, linkEditorVariable, loadExchangeXml, moveVariable, revealVariable, saveActiveSection, selectSection, selectVariable, setActiveSource, setReferenceView } from '../src/actions'
+import { addVariable, deleteVariable, jumpToCall, jumpToReference, linkEditorVariable, loadExchangeXml, moveVariable, refreshCalls, revealVariable, saveActiveSection, selectSection, selectVariable, setActiveSource, setReferenceView } from '../src/actions'
 import { emptyVariableInput } from '../src/types'
 import { state } from '../src/store'
 
@@ -293,5 +293,196 @@ describe('variable and call linkage', () => {
     expect(state.variableReferences.some((reference) => reference.targetName === 'xUnused')).toBe(true)
     expect(deleteVariable(state.doc!.variables.find((variable) => variable.name === 'xUnused')!.id)).toBe(true)
     expect(state.variableReferences.some((reference) => reference.targetName === 'xUnused')).toBe(false)
+  })
+})
+
+describe('refreshCalls resolution and line snippets', () => {
+  it('extracts multi-line and multi-call snippets across mixed line endings', () => {
+    loadExchangeXml(CALL_PROGRAM, 'Multi.xst')
+    const section = state.doc!.sections[0]
+    section.stSource = [
+      '  tonRun(IN := xRun); read_Var(ADR := xRun);',
+      '  int_to_real(1);',
+      '  Caller_B();'
+    ].join('\r\n') + '\r  Unknown_Fn(1);\n  tonRun(PT := t#1s);'
+
+    refreshCalls()
+
+    const sectionCalls = state.calls.filter((call) => call.sectionId === section.id)
+    expect(sectionCalls.map((call) => ({
+      displayName: call.displayName,
+      line: call.line,
+      kind: call.kind,
+      targetName: call.targetName,
+      snippet: call.snippet
+    }))).toEqual([
+      {
+        displayName: 'tonRun',
+        line: 1,
+        kind: 'variable',
+        targetName: 'tonRun',
+        snippet: 'tonRun(IN := xRun); read_Var(ADR := xRun);'
+      },
+      {
+        displayName: 'read_Var',
+        line: 1,
+        kind: 'builtin',
+        targetName: 'READ_VAR',
+        snippet: 'tonRun(IN := xRun); read_Var(ADR := xRun);'
+      },
+      {
+        displayName: 'int_to_real',
+        line: 2,
+        kind: 'builtin',
+        targetName: 'INT_TO_REAL',
+        snippet: 'int_to_real(1);'
+      },
+      {
+        displayName: 'Caller_B',
+        line: 3,
+        kind: 'section',
+        targetName: 'Caller_B',
+        snippet: 'Caller_B();'
+      },
+      {
+        displayName: 'Unknown_Fn',
+        line: 4,
+        kind: 'unknown',
+        targetName: 'Unknown_Fn',
+        snippet: 'Unknown_Fn(1);'
+      },
+      {
+        displayName: 'tonRun',
+        line: 5,
+        kind: 'variable',
+        targetName: 'tonRun',
+        snippet: 'tonRun(PT := t#1s);'
+      }
+    ])
+  })
+
+  it('resolves owner.name calls only when owner matches a variable', () => {
+    loadExchangeXml(CALL_PROGRAM, 'Owner.xst')
+    const section = state.doc!.sections[0]
+    const tonVar = state.doc!.variables.find((variable) => variable.name === 'tonRun')!
+    section.stSource = [
+      'TONRUN.Reset(1);',
+      'Caller_B.Run();',
+      'READ_VAR.Exec();',
+      'MissingOwner.Exec();'
+    ].join('\n')
+
+    refreshCalls()
+
+    const sectionCalls = state.calls.filter((call) => call.sectionId === section.id)
+    expect(sectionCalls).toHaveLength(4)
+    expect(sectionCalls[0]).toMatchObject({
+      displayName: 'TONRUN.Reset',
+      owner: 'TONRUN',
+      name: 'Reset',
+      kind: 'variable',
+      targetId: tonVar.id,
+      targetName: 'tonRun'
+    })
+    expect(sectionCalls[1]).toMatchObject({
+      displayName: 'Caller_B.Run',
+      owner: 'Caller_B',
+      name: 'Run',
+      kind: 'unknown'
+    })
+    expect(sectionCalls[2]).toMatchObject({
+      displayName: 'READ_VAR.Exec',
+      owner: 'READ_VAR',
+      name: 'Exec',
+      kind: 'unknown'
+    })
+    expect(sectionCalls[3]).toMatchObject({
+      displayName: 'MissingOwner.Exec',
+      owner: 'MissingOwner',
+      name: 'Exec',
+      kind: 'unknown'
+    })
+  })
+
+  it('preserves variable > section > builtin precedence and first-match semantics for case-insensitive duplicates', () => {
+    loadExchangeXml(CALL_PROGRAM, 'Precedence.xst')
+    const doc = state.doc!
+    // Add a variable sharing a name with section Caller_B (different casing) and a section sharing a builtin name.
+    doc.variables.push(
+      {
+        id: 'var-dup-first',
+        name: 'caller_b',
+        typeName: 'TON',
+        category: 'PRIVATE',
+        topologicalAddress: '',
+        defaultValue: '',
+        comment: '',
+        initValue: '',
+        positionPin: null
+      },
+      {
+        id: 'var-dup-second',
+        name: 'CALLER_B',
+        typeName: 'TON',
+        category: 'PRIVATE',
+        topologicalAddress: '',
+        defaultValue: '',
+        comment: '',
+        initValue: '',
+        positionPin: null
+      }
+    )
+    doc.sections.push(
+      {
+        id: 'sec-ton-first',
+        index: 2,
+        name: 'Ton',
+        programType: 'section',
+        task: 'MAST',
+        language: 'ST',
+        stSource: '',
+        xmlSource: '',
+        isFBProgram: false
+      },
+      {
+        id: 'sec-ton-second',
+        index: 3,
+        name: 'TON',
+        programType: 'section',
+        task: 'MAST',
+        language: 'ST',
+        stSource: '',
+        xmlSource: '',
+        isFBProgram: false
+      }
+    )
+    doc.sections[0].stSource = [
+      'CaLlEr_B();',
+      'tOn();',
+      'aDdMx();'
+    ].join('\n')
+
+    refreshCalls()
+
+    const sectionCalls = state.calls.filter((call) => call.sectionId === doc.sections[0].id)
+    expect(sectionCalls).toHaveLength(3)
+    // Variable wins over section, and first matching variable wins on duplicate names.
+    expect(sectionCalls[0]).toMatchObject({
+      kind: 'variable',
+      targetId: 'var-dup-first',
+      targetName: 'caller_b'
+    })
+    // Section wins over builtin function, and first matching section wins on duplicate names.
+    expect(sectionCalls[1]).toMatchObject({
+      kind: 'section',
+      targetId: 'sec-ton-first',
+      targetName: 'Ton'
+    })
+    // Builtin matches case-insensitively when neither variable nor section exists.
+    expect(sectionCalls[2]).toMatchObject({
+      kind: 'builtin',
+      targetId: '',
+      targetName: 'ADDMX'
+    })
   })
 })
