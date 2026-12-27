@@ -23,6 +23,7 @@ import {
 } from '../core/st'
 import type { SnippetKind } from '../core/st'
 import type { CallInsertPayload } from '../core/functionLibrary'
+import { ensureXmlLanguage, loadMonaco } from '../core/monacoRuntime'
 import { locale, t } from '../i18n'
 import { state } from '../store'
 import type { ProgramSection } from '../types'
@@ -426,30 +427,11 @@ function createEditor(monaco: typeof Monaco): void {
   registerFormatting(monaco)
 }
 
-async function loadMonaco(): Promise<typeof Monaco> {
-  // The worker class must exist before the first editor is created, so it is imported and
-  // registered before the editor API module is evaluated.
-  const workerModule = await import('monaco-editor/esm/vs/editor/editor.worker?worker')
-  const EditorWorker = workerModule.default
-  ;(self as unknown as { MonacoEnvironment?: unknown }).MonacoEnvironment = {
-    getWorker: () => new EditorWorker()
-  }
-  const [monaco] = await Promise.all([
-    import('monaco-editor/esm/vs/editor/editor.api'),
-    // Side effect only. The API entry alone registers no editor contributions: without this
-    // module the context menu, the suggest widget, the find widget and
-    // `editor.action.formatDocument` are all absent.
-    // @ts-expect-error monaco-editor ships editor.api.d.ts but no declaration for this internal entry.
-    import('monaco-editor/esm/vs/editor/editor.all'),
-    import('monaco-editor/esm/vs/basic-languages/xml/xml.contribution')
-  ])
-  return monaco as unknown as typeof Monaco
-}
-
 onMounted(async () => {
   const generation = ++loadGeneration
   try {
     const monaco = await loadMonaco()
+    if (!isSt.value) await ensureXmlLanguage()
     if (unmounted || generation !== loadGeneration) return
     registerLanguage(monaco)
     await nextTick()

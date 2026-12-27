@@ -531,3 +531,48 @@ test('a jump issued while Monaco is loading lands in the fallback textarea', asy
     .evaluate((element) => (element as HTMLTextAreaElement).selectionStart)
   expect(selectionStart).toBe(expectedOffset)
 })
+
+test('ST editor omits XML language chunks until an XML section is opened', async ({ page }) => {
+  const requestedAssets: string[] = []
+  page.on('request', (request) => {
+    const pathname = new URL(request.url()).pathname
+    if (pathname.includes('/assets/')) requestedAssets.push(pathname)
+  })
+
+  await page.getByRole('button', { name: '示例程序段 .xst', exact: true }).click()
+  await expect(page.locator('.monaco-editor')).toBeVisible()
+  await page.waitForLoadState('networkidle')
+
+  // Opening an ST section must not fetch editor.all or any XML language chunk.
+  expect(requestedAssets.some((path) => /\/editor\.all-[^/]+\.js$/.test(path))).toBe(false)
+  expect(requestedAssets.some((path) => /\/xml(?:\.contribution)?-[^/]+\.js$/.test(path))).toBe(false)
+
+  // Switching to the read-only XML section loads XML support on demand and highlights tokens.
+  await page.getByRole('button', { name: /XML Demo_Interlocks/ }).click()
+  await expect(page.locator('.editor-note')).toContainText('只读')
+  await expect(page.locator('.monaco-editor .view-lines')).toContainText('<')
+  await page.waitForLoadState('networkidle')
+
+  const xmlRequestsAfterFirstOpen = requestedAssets.filter((path) =>
+    /\/xml(?:\.contribution)?-[^/]+\.js$/.test(path)
+  )
+  expect(xmlRequestsAfterFirstOpen.some((path) => /\/xml\.contribution-[^/]+\.js$/.test(path))).toBe(true)
+  expect(xmlRequestsAfterFirstOpen.some((path) => /\/xml-[^/]+\.js$/.test(path))).toBe(true)
+
+  // XML syntax highlighting should tokenize tags/attributes into multiple token classes.
+  const tokenClassCount = await page.locator('.monaco-editor .view-lines span[class^="mtk"]').evaluateAll(
+    (elements) => new Set(elements.map((el) => el.className)).size
+  )
+  expect(tokenClassCount).toBeGreaterThan(1)
+
+  // Switching back to ST and returning to XML must not re-fetch xml.contribution.
+  await page.getByRole('button', { name: /ST Demo_Main/ }).click()
+  await expect(page.locator('.monaco-editor')).toBeVisible()
+  await page.getByRole('button', { name: /XML Demo_Interlocks/ }).click()
+  await expect(page.locator('.editor-note')).toContainText('只读')
+  await page.waitForLoadState('networkidle')
+
+  const xmlContribRequests = requestedAssets.filter((path) => /\/xml\.contribution-[^/]+\.js$/.test(path))
+  expect(xmlContribRequests).toHaveLength(1)
+})
+
