@@ -61,11 +61,55 @@ const categoryProp = (description: string): McpPropertySchema => ({
   enum: [...CATEGORY_ORDER]
 })
 
+const emptyInputSchema = (): McpToolSchema['inputSchema'] => ({
+  type: 'object',
+  properties: {},
+  additionalProperties: false
+})
+
+const listVariablesInputSchema = (): McpToolSchema['inputSchema'] => ({
+  type: 'object',
+  properties: {
+    category: categoryProp('IN|OUT|IN_OUT|PUBLIC|PRIVATE|GLOBAL'),
+    search: stringProp('名称/类型/地址/注释关键字')
+  },
+  additionalProperties: false
+})
+
+const upsertVariableInputSchema = (): McpToolSchema['inputSchema'] => ({
+  type: 'object',
+  properties: {
+    id: stringProp('已有变量 id，缺省表示新增'),
+    name: stringProp('变量名'),
+    typeName: stringProp('IEC 数据类型'),
+    category: categoryProp('IN|OUT|IN_OUT|PUBLIC|PRIVATE|GLOBAL'),
+    topologicalAddress: stringProp('拓扑地址，例如 %MW100'),
+    defaultValue: stringProp('默认值（全局变量）'),
+    comment: stringProp('注释'),
+    initValue: stringProp('功能块局部变量初值')
+  },
+  required: ['name', 'typeName', 'category'],
+  additionalProperties: false
+})
+
+const deleteVariableInputSchema = (): McpToolSchema['inputSchema'] => ({
+  type: 'object',
+  properties: { id: stringProp('变量 id') },
+  required: ['id'],
+  additionalProperties: false
+})
+
+const sectionIdInputSchema = (description: string): McpToolSchema['inputSchema'] => ({
+  type: 'object',
+  properties: { sectionId: stringProp(description) },
+  additionalProperties: false
+})
+
 export const MCP_TOOL_SCHEMAS: McpToolSchema[] = [
   {
     name: 'm580_get_state',
     description: '返回当前已加载交换文件的状态摘要（文件、功能块名、变量与程序段计数）',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+    inputSchema: emptyInputSchema()
   },
   {
     name: 'm580_import',
@@ -80,52 +124,22 @@ export const MCP_TOOL_SCHEMAS: McpToolSchema[] = [
   {
     name: 'm580_list_variables',
     description: '按分类与关键字列出变量',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        category: categoryProp('IN|OUT|IN_OUT|PUBLIC|PRIVATE|GLOBAL'),
-        search: stringProp('名称/类型/地址/注释关键字')
-      },
-      additionalProperties: false
-    }
+    inputSchema: listVariablesInputSchema()
   },
   {
     name: 'm580_upsert_variable',
     description: '新增或按 id 更新变量',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        id: stringProp('已有变量 id，缺省表示新增'),
-        name: stringProp('变量名'),
-        typeName: stringProp('IEC 数据类型'),
-        category: categoryProp('IN|OUT|IN_OUT|PUBLIC|PRIVATE|GLOBAL'),
-        topologicalAddress: stringProp('拓扑地址，例如 %MW100'),
-        defaultValue: stringProp('默认值（全局变量）'),
-        comment: stringProp('注释'),
-        initValue: stringProp('功能块局部变量初值')
-      },
-      required: ['name', 'typeName', 'category'],
-      additionalProperties: false
-    }
+    inputSchema: upsertVariableInputSchema()
   },
   {
     name: 'm580_delete_variable',
     description: '按 id 删除变量',
-    inputSchema: {
-      type: 'object',
-      properties: { id: stringProp('变量 id') },
-      required: ['id'],
-      additionalProperties: false
-    }
+    inputSchema: deleteVariableInputSchema()
   },
   {
     name: 'm580_get_section',
     description: '读取程序段元数据与源码；ST 返回源码，非 ST 返回 XML 原文',
-    inputSchema: {
-      type: 'object',
-      properties: { sectionId: stringProp('程序段 id，缺省为当前程序段') },
-      additionalProperties: false
-    }
+    inputSchema: sectionIdInputSchema('程序段 id，缺省为当前程序段')
   },
   {
     name: 'm580_set_section_source',
@@ -140,20 +154,12 @@ export const MCP_TOOL_SCHEMAS: McpToolSchema[] = [
   {
     name: 'm580_save_section',
     description: '把当前编辑内容写回交换文件并触发重新解析',
-    inputSchema: {
-      type: 'object',
-      properties: { sectionId: stringProp('程序段 id，缺省为当前程序段') },
-      additionalProperties: false
-    }
+    inputSchema: sectionIdInputSchema('程序段 id，缺省为当前程序段')
   },
   {
     name: 'm580_format_section',
     description: '格式化 ST 源码（关键字大写、四空格缩进）',
-    inputSchema: {
-      type: 'object',
-      properties: { sectionId: stringProp('程序段 id，缺省为当前程序段') },
-      additionalProperties: false
-    }
+    inputSchema: sectionIdInputSchema('程序段 id，缺省为当前程序段')
   },
   {
     name: 'm580_replace_in_section',
@@ -175,21 +181,17 @@ export const MCP_TOOL_SCHEMAS: McpToolSchema[] = [
   {
     name: 'm580_extract_calls',
     description: '解析指定程序段或全部程序段中的功能块与函数调用',
-    inputSchema: {
-      type: 'object',
-      properties: { sectionId: stringProp('程序段 id，缺省为全部程序段') },
-      additionalProperties: false
-    }
+    inputSchema: sectionIdInputSchema('程序段 id，缺省为全部程序段')
   },
   {
     name: 'm580_export_xdb',
     description: '按仓库 AGENTS.md 约束导出 .xdb 文本',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+    inputSchema: emptyInputSchema()
   },
   {
     name: 'm580_get_help',
     description: '返回当前界面语言的 README 正文',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+    inputSchema: emptyInputSchema()
   },
   {
     name: 'm580_jump',
@@ -208,57 +210,27 @@ export const MCP_TOOL_SCHEMAS: McpToolSchema[] = [
   {
     name: 'm580_fb_get_metadata',
     description: '读取当前功能块元信息（文件名、功能块名、版本、变量与程序段计数），本页 Bridge 工具',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+    inputSchema: emptyInputSchema()
   },
   {
     name: 'm580_fb_list_variables',
     description: '按分类与关键字列出当前功能块变量，本页 Bridge 工具',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        category: categoryProp('IN|OUT|IN_OUT|PUBLIC|PRIVATE|GLOBAL'),
-        search: stringProp('名称/类型/地址/注释关键字')
-      },
-      additionalProperties: false
-    }
+    inputSchema: listVariablesInputSchema()
   },
   {
     name: 'm580_fb_upsert_variable',
     description: '新增变量或按 id 更新变量，本页 Bridge 工具',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        id: stringProp('已有变量 id，缺省表示新增'),
-        name: stringProp('变量名'),
-        typeName: stringProp('IEC 数据类型'),
-        category: categoryProp('IN|OUT|IN_OUT|PUBLIC|PRIVATE|GLOBAL'),
-        topologicalAddress: stringProp('拓扑地址，例如 %MW100'),
-        defaultValue: stringProp('默认值（全局变量）'),
-        comment: stringProp('注释'),
-        initValue: stringProp('功能块局部变量初值')
-      },
-      required: ['name', 'typeName', 'category'],
-      additionalProperties: false
-    }
+    inputSchema: upsertVariableInputSchema()
   },
   {
     name: 'm580_fb_delete_variable',
     description: '按 id 删除变量，本页 Bridge 工具',
-    inputSchema: {
-      type: 'object',
-      properties: { id: stringProp('变量 id') },
-      required: ['id'],
-      additionalProperties: false
-    }
+    inputSchema: deleteVariableInputSchema()
   },
   {
     name: 'm580_fb_get_source',
     description: '读取程序段源码；ST 程序段返回 ST 源码，非 ST 程序段返回 XML 原文并标记只读，本页 Bridge 工具',
-    inputSchema: {
-      type: 'object',
-      properties: { sectionId: stringProp('程序段 id，缺省为当前程序段') },
-      additionalProperties: false
-    }
+    inputSchema: sectionIdInputSchema('程序段 id，缺省为当前程序段')
   },
   {
     name: 'm580_fb_set_source',
@@ -295,11 +267,7 @@ export const MCP_TOOL_SCHEMAS: McpToolSchema[] = [
   {
     name: 'm580_fb_analyze_calls',
     description: '重新解析并返回功能块与函数调用，可按程序段过滤，本页 Bridge 工具',
-    inputSchema: {
-      type: 'object',
-      properties: { sectionId: stringProp('程序段 id，缺省为全部程序段') },
-      additionalProperties: false
-    }
+    inputSchema: sectionIdInputSchema('程序段 id，缺省为全部程序段')
   }
 ]
 

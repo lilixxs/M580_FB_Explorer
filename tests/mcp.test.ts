@@ -81,6 +81,33 @@ describe('MCP tool schemas', () => {
     expect(tool.inputSchema.properties.line.type).toBe('integer')
     expect(tool.inputSchema.properties.column.type).toBe('integer')
   })
+
+  it('keeps paired m580_* and m580_fb_* inputSchemas deeply equal without sharing mutable references', () => {
+    const schemaByName = (name: string) => MCP_TOOL_SCHEMAS.find((item) => item.name === name)!.inputSchema
+    const pairs: Array<[string, string]> = [
+      ['m580_get_state', 'm580_fb_get_metadata'],
+      ['m580_export_xdb', 'm580_fb_get_metadata'],
+      ['m580_get_help', 'm580_fb_get_metadata'],
+      ['m580_list_variables', 'm580_fb_list_variables'],
+      ['m580_upsert_variable', 'm580_fb_upsert_variable'],
+      ['m580_delete_variable', 'm580_fb_delete_variable'],
+      ['m580_get_section', 'm580_fb_get_source'],
+      ['m580_save_section', 'm580_fb_get_source'],
+      ['m580_format_section', 'm580_fb_get_source'],
+      ['m580_extract_calls', 'm580_fb_analyze_calls']
+    ]
+
+    for (const [legacyName, fbName] of pairs) {
+      const legacySchema = schemaByName(legacyName)
+      const fbSchema = schemaByName(fbName)
+      expect(fbSchema).toEqual(legacySchema)
+      expect(fbSchema).not.toBe(legacySchema)
+      expect(fbSchema.properties).not.toBe(legacySchema.properties)
+      if (legacySchema.required) {
+        expect(fbSchema.required).not.toBe(legacySchema.required)
+      }
+    }
+  })
 })
 
 describe('validateToolInput', () => {
