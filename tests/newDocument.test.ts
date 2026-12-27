@@ -16,7 +16,14 @@ import {
   saveActiveSection,
   setActiveSource
 } from '../src/actions'
-import { buildEmptyXdbXml, createEmptyDocument, validateBlockName } from '../src/core/newDocument'
+import {
+  DEFAULT_FB_VERSION,
+  DEFAULT_FILE_VERSION,
+  DEFAULT_PROJECT_NAME,
+  buildEmptyXdbXml,
+  createEmptyDocument,
+  validateBlockName
+} from '../src/core/newDocument'
 import { buildXdb } from '../src/core/exportXdb'
 import { parseExchange } from '../src/core/parseExchange'
 import { directChildren, firstDirectChild, parseXml } from '../src/core/xml'
@@ -136,6 +143,30 @@ describe('empty .xdb document', () => {
     const xml = buildEmptyXdbXml({ ...NEW_BLOCK, comment: '   ' })
     expect(xml).not.toContain('<comment>')
     expect(parseExchange(xml, 'Blank.xdb').comment).toBe('')
+  })
+
+  it('re-exports default constants and applies them with the fixed protection attributes', () => {
+    const xml = buildEmptyXdbXml(NEW_BLOCK)
+    const root = parseXml(xml).documentElement
+    const contentHeader = firstDirectChild(root, 'contentHeader')!
+    const fbSource = firstDirectChild(root, 'FBSource')!
+
+    expect(contentHeader.getAttribute('name')).toBe(DEFAULT_PROJECT_NAME)
+    expect(contentHeader.getAttribute('version')).toBe(DEFAULT_FILE_VERSION)
+    expect(fbSource.getAttribute('version')).toBe(DEFAULT_FB_VERSION)
+
+    const attrs = directChildren(fbSource, 'attribute').map((el) => [
+      el.getAttribute('name'),
+      el.getAttribute('value')
+    ])
+    expect(attrs).toEqual([
+      ['TypePassword', ''],
+      ['TypeProtectionLevel', '2#0000_0000'],
+      ['IsTypePasswordCrypted', 'FALSE']
+    ])
+
+    const program = firstDirectChild(fbSource, 'FBProgram')!
+    expect(firstDirectChild(program, 'STSource')!.textContent).toBe('\n')
   })
 })
 

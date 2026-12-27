@@ -44,10 +44,6 @@ export function setStatus(text: string, type: StatusType = 'info'): void {
   state.status = { text, type, at: Date.now() }
 }
 
-export function clearStatus(): void {
-  state.status = null
-}
-
 /**
  * Mark one section as having unsaved source edits.
  *
@@ -425,13 +421,17 @@ export function moveVariable(id: string, delta: number): void {
   state.dirty = true
 }
 
-function resolveCallTarget(name: string): { kind: CallKind; targetId: string; targetName: string } {
-  if (!state.doc) return { kind: 'unknown', targetId: '', targetName: name }
-  const variable = state.doc.variables.find((item) => item.name.toUpperCase() === name.toUpperCase())
+function resolveCallTarget(
+  name: string,
+  variableByName: ReadonlyMap<string, VariableDef>,
+  sectionByName: ReadonlyMap<string, ProgramSection>
+): { kind: CallKind; targetId: string; targetName: string } {
+  const upper = name.toUpperCase()
+  const variable = variableByName.get(upper)
   if (variable) return { kind: 'variable', targetId: variable.id, targetName: variable.name }
-  const section = state.doc.sections.find((item) => item.name.toUpperCase() === name.toUpperCase())
+  const section = sectionByName.get(upper)
   if (section) return { kind: 'section', targetId: section.id, targetName: section.name }
-  if (isBuiltinFunction(name)) return { kind: 'builtin', targetId: '', targetName: name.toUpperCase() }
+  if (isBuiltinFunction(upper)) return { kind: 'builtin', targetId: '', targetName: upper }
   return { kind: 'unknown', targetId: '', targetName: name }
 }
 
@@ -470,40 +470,42 @@ function buildVariableLookup(doc: ParsedDocument): {
     const key = variable.name.trim().toUpperCase()
     if (key) byName.set(key, variable)
   }
-  return { byName, names: new Set(byName.keys()) }
-}
-
-/**
- * Plain uses of declared variables in one ST section.
- *
- * Kept out of `state.calls` on purpose: the MCP `state.calls` payload must stay a call list.
- */
-function buildSectionVariableReferences(
-  section: ProgramSection,
-  byName: Map<string, VariableDef>,
-  names: ReadonlySet<string>
-): CallRef[] {
-  if (section.language !== 'ST') return []
-  const lines = section.stSource.split(/\r\n|\r|\n/)
-  const references: CallRef[] = []
-  extractVariableReferences(section.stSource, names).forEach((extracted, index) => {
-    const variable = byName.get(extracted.name.toUpperCase())
-    if (!variable) return
-    references.push({
-      id: `${section.id}-ref-${index + 1}`,
-      sectionId: section.id,
-      sectionName: section.name,
-      name: extracted.name,
-      owner: '',
-      displayName: extracted.name,
-      line: extracted.line,
-      column: extracted.column,
-      kind: 'variable',
-      targetName: variable.name,
-      targetId: variable.id,
-      snippet: lines[extracted.line - 1]?.trim() ?? '',
-      reference: true,
-      access: extracted.access
+  const variableByName = new Map<string, VariableDef>()
+  for (const variable of state.doc.variables) {
+    const key = variable.name.toUpperCase()
+    if (!variableByName.has(key)) variableByName.set(key, variable)
+  }
+  const sectionByName = new Map<string, ProgramSection>()
+  for (const section of state.doc.sections) {
+    const key = section.name.toUpperCase()
+    if (!sectionByName.has(key)) sectionByName.set(key, section)
+  }
+  const calls: CallRef[] = []
+  for (const section of state.doc.sections) {
+    if (section.language !== 'ST') continue
+    const lines = section.stSource.split(/\r\n|\r|\n/)
+    const rawCalls = extractRawCalls(section.stSource)
+    rawCalls.forEach((raw, index) => {
+      const target = raw.owner
+        ? resolveCallTarget(raw.owner, variableByName, sectionByName)
+        : resolveCallTarget(raw.name, variableByName, sectionByName)
+      const displayName = raw.owner ? `${raw.owner}.${raw.name}` : raw.name
+      let kind: CallKind = target.kind
+      if (raw.owner && target.kind !== 'variable') kind = 'unknown'
+      calls.push({
+        id: `${section.id}-call-${index + 1}`,
+        sectionId: section.id,
+        sectionName: section.name,
+        name: raw.name,
+        owner: raw.owner,
+        displayName,
+        line: raw.line,
+        column: raw.column,
+        snippet: lines[raw.line - 1]?.trim() ?? '',
+        kind,
+        targetName: target.targetName,
+        targetId: target.targetId
+      })
     })
   })
   return references

@@ -94,31 +94,23 @@ export interface ValidationReport {
   warnings: string[]
 }
 
-export function validateVariable(
+function validateSingleVariable(
   variable: Pick<VariableDef, 'name' | 'typeName' | 'topologicalAddress' | 'category'>,
-  others: Array<Pick<VariableDef, 'name' | 'category' | 'id'>> = [],
-  selfId = ''
+  trimmedName: string,
+  isExistingSystemPin: boolean,
+  hasDuplicateName: boolean
 ): ValidationReport {
   const errors: string[] = []
   const warnings: string[] = []
 
-  // Preserve imported system parameters, but do not create or rename a normal variable to one.
-  const existingSystemPin = Boolean(selfId && ['EN', 'ENO'].includes(variable.name.trim().toUpperCase()) &&
-    others.some(item => item.id === selfId && item.name.trim().toUpperCase() === variable.name.trim().toUpperCase()))
-  const nameError = existingSystemPin ? null : validateVariableName(variable.name)
+  const nameError = isExistingSystemPin ? null : validateVariableName(variable.name)
   if (nameError) errors.push(nameError)
 
   const typeError = validateTypeName(variable.typeName)
   if (typeError) errors.push(typeError)
 
-  const trimmedName = variable.name.trim()
-  if (trimmedName) {
-    const duplicate = others.find(
-      (item) => item.id !== selfId && item.name.trim().toUpperCase() === trimmedName.toUpperCase()
-    )
-    if (duplicate) {
-      errors.push(t('core.validation.duplicateName', { name: trimmedName }))
-    }
+  if (trimmedName && hasDuplicateName) {
+    errors.push(t('core.validation.duplicateName', { name: trimmedName }))
   }
 
   const addressReport = validateAddress(variable.typeName, variable.topologicalAddress)
@@ -126,6 +118,29 @@ export function validateVariable(
   warnings.push(...addressReport.warnings)
 
   return { errors, warnings }
+}
+
+export function validateVariable(
+  variable: Pick<VariableDef, 'name' | 'typeName' | 'topologicalAddress' | 'category'>,
+  others: Array<Pick<VariableDef, 'name' | 'category' | 'id'>> = [],
+  selfId = ''
+): ValidationReport {
+  const trimmedName = variable.name.trim()
+  const normalizedName = trimmedName.toUpperCase()
+
+  // Preserve imported system parameters, but do not create or rename a normal variable to one.
+  const isExistingSystemPin = Boolean(
+    selfId &&
+      (normalizedName === 'EN' || normalizedName === 'ENO') &&
+      others.some((item) => item.id === selfId && item.name.trim().toUpperCase() === normalizedName)
+  )
+
+  const hasDuplicateName = Boolean(
+    normalizedName &&
+      others.some((item) => item.id !== selfId && item.name.trim().toUpperCase() === normalizedName)
+  )
+
+  return validateSingleVariable(variable, trimmedName, isExistingSystemPin, hasDuplicateName)
 }
 
 /** Validation used by the .xdb export path. */
@@ -138,12 +153,29 @@ export function validateForExport(variables: VariableDef[]): ValidationReport {
     warnings.push(t('core.validation.emptyExport'))
   }
 
+  const nameIndex = new Map<string, { firstId: string; hasMultipleIds: boolean }>()
   for (const variable of variables) {
-    const report = validateVariable(variable, variables, variable.id)
+    const key = variable.name.trim().toUpperCase()
+    if (!key) continue
+    const entry = nameIndex.get(key)
+    if (!entry) {
+      nameIndex.set(key, { firstId: variable.id, hasMultipleIds: false })
+    } else if (entry.firstId !== variable.id) {
+      entry.hasMultipleIds = true
+    }
+  }
+
+  for (const variable of variables) {
+    const trimmedName = variable.name.trim()
+    const key = trimmedName.toUpperCase()
+    const entry = key ? nameIndex.get(key) : undefined
+    const hasDuplicateName = Boolean(entry && (entry.hasMultipleIds || entry.firstId !== variable.id))
+    const isExistingSystemPin = Boolean(variable.id && (key === 'EN' || key === 'ENO'))
+
+    const report = validateSingleVariable(variable, trimmedName, isExistingSystemPin, hasDuplicateName)
     errors.push(...report.errors)
     warnings.push(...report.warnings)
 
-    const key = variable.name.trim().toUpperCase()
     if (!key) continue
     const previous = seen.get(key)
     if (previous && previous !== variable.category) {

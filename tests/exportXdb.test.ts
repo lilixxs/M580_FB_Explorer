@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { DEMO_XDB, DEMO_XST } from '../src/data/demo'
-import { ExportValidationError, buildXdb } from '../src/core/exportXdb'
+import { ExportValidationError, buildXdb, timestampParts } from '../src/core/exportXdb'
+import {
+  DEFAULT_FB_VERSION,
+  DEFAULT_FILE_VERSION,
+  DEFAULT_PROJECT_NAME,
+  buildEmptyXdbXml
+} from '../src/core/newDocument'
 import { parseExchange } from '../src/core/parseExchange'
 import type { ParsedDocument, VariableDef } from '../src/types'
 import { parseXml } from '../src/core/xml'
@@ -181,6 +187,55 @@ describe('buildXdb', () => {
     const programs = tree.getElementsByTagName('FBProgram')
     expect(programs).toHaveLength(1)
     expect(programs[0].getElementsByTagName('STSource')).toHaveLength(1)
+    expect(programs[0].getElementsByTagName('STSource')[0].textContent).toBe('\n')
     expect(tree.getElementsByTagName('privateLocalVariables')[0].getElementsByTagName('variables')).toHaveLength(1)
+  })
+
+  it('uses shared defaults, emits fixed FBSource attributes, and matches buildEmptyXdbXml byte-for-byte for an empty block', () => {
+    expect(timestampParts(FIXED_DATE)).toEqual({
+      dateTime: '2026-01-02-03:04:05',
+      dt: 'dt#2026-01-02-03:04:05'
+    })
+
+    const doc: ParsedDocument = {
+      kind: 'xdb',
+      fileName: 'Empty_FB.xdb',
+      rootTag: 'FBExchangeFile',
+      projectName: undefined as unknown as string,
+      fileVersion: undefined as unknown as string,
+      fbName: 'Empty_FB',
+      fbVersion: '',
+      comment: '  共享骨架测试  ',
+      sections: [],
+      variables: [],
+      warnings: [],
+      rawXml: ''
+    }
+
+    const exported = buildXdb(doc, { now: FIXED_DATE })
+    const emptyXml = buildEmptyXdbXml({
+      fbName: 'Empty_FB',
+      comment: '  共享骨架测试  ',
+      now: FIXED_DATE
+    })
+
+    expect(exported.xml).toBe(emptyXml)
+
+    const tree = parse(exported.xml)
+    const contentHeader = tree.getElementsByTagName('contentHeader')[0]
+    expect(contentHeader.getAttribute('name')).toBe(DEFAULT_PROJECT_NAME)
+    expect(contentHeader.getAttribute('version')).toBe(DEFAULT_FILE_VERSION)
+
+    const fbSource = tree.getElementsByTagName('FBSource')[0]
+    expect(fbSource.getAttribute('version')).toBe(DEFAULT_FB_VERSION)
+
+    const attrs = Array.from(fbSource.children)
+      .filter((child) => child.tagName === 'attribute')
+      .map((child) => [child.getAttribute('name'), child.getAttribute('value')])
+    expect(attrs).toEqual([
+      ['TypePassword', ''],
+      ['TypeProtectionLevel', '2#0000_0000'],
+      ['IsTypePasswordCrypted', 'FALSE']
+    ])
   })
 })
