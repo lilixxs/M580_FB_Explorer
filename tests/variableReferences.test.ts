@@ -108,6 +108,20 @@ describe('extractVariableReferences', () => {
     const references = extractVariableReferences('xRun := xRun;', names('xRun'))
     expect(references[0].offset).toBeLessThan(references[1].offset)
   })
+
+  it('computes accurate line and column positions across LF, CRLF, lone CR and trailing breaks', () => {
+    const source = 'xRun := TRUE;\r\niState := xRun;\rtonRun(IN := xRun);\n'
+    const references = extractVariableReferences(source, names('xRun', 'iState', 'tonRun'))
+    expect(summarize(references)).toEqual([
+      'xRun:write@1:1',
+      'iState:write@2:1',
+      'xRun:read@2:11',
+      'tonRun:call@3:1',
+      'xRun:read@3:14'
+    ])
+    expect(findVariableReferenceAt(source, names('xRun', 'iState', 'tonRun'), 2, 11)?.name).toBe('xRun')
+    expect(findVariableReferenceAt(source, names('xRun', 'iState', 'tonRun'), 3, 1)?.access).toBe('call')
+  })
 })
 
 describe('findVariableReferenceAt', () => {
