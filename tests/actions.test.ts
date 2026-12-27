@@ -1,5 +1,26 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { addVariable, deleteVariable, jumpToCall, jumpToReference, linkEditorVariable, loadExchangeXml, moveVariable, refreshCalls, revealVariable, saveActiveSection, selectSection, selectVariable, setActiveSource, setReferenceView } from '../src/actions'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  addVariable,
+  deleteVariable,
+  formatActiveSection,
+  isSectionAnalysisStale,
+  jumpToCall,
+  jumpToReference,
+  linkEditorVariable,
+  loadExchangeXml,
+  moveVariable,
+  refreshCalls,
+  refreshSectionAnalysis,
+  replaceInActiveSection,
+  revealVariable,
+  saveActiveSection,
+  selectSection,
+  selectVariable,
+  setActiveSource,
+  setReferenceView
+} from '../src/actions'
+import * as stCore from '../src/core/st'
+import * as variableRefsCore from '../src/core/variableReferences'
 import { emptyVariableInput } from '../src/types'
 import { state } from '../src/store'
 
