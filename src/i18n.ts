@@ -247,13 +247,3 @@ export function t(key: string, params?: Record<string, unknown>): string {
   const message = params === undefined ? composer.t(key) : composer.t(key, params)
   return typeof message === 'string' ? message : String(message)
 }
-
-/**
- * Add or extend the message catalog of a language at runtime.
- *
- * Escape hatch for a catalog that is not part of `src/locales`.
- */
-export function registerLocaleMessages(value: string, messages: Record<string, unknown>): void {
-  if (!isLocaleCode(value)) return
-  composer.mergeLocaleMessage(value, messages)
-}

@@ -84,11 +84,6 @@ export const activeSection = computed(() => {
   return state.doc.sections.find((section) => section.id === state.activeSectionId) ?? state.doc.sections[0] ?? null
 })
 
-export const selectedVariable = computed(() => {
-  if (!state.doc) return null
-  return state.doc.variables.find((variable) => variable.id === state.selectedVariableId) ?? null
-})
-
 export function groupVariables(variables: VariableDef[], search: string): Array<{
   category: VariableCategory
   label: string
@@ -170,11 +165,3 @@ export const referenceStats = computed(() => {
 export const selectedVariableReferences = computed(() =>
   state.variableReferences.filter((reference) => reference.targetId === state.selectedVariableId)
 )
-
-export function countActiveCalls(): number {
-  return state.calls.filter((call) => call.sectionId === state.activeSectionId).length
-}
-
-export function countActiveReferences(): number {
-  return state.variableReferences.filter((reference) => reference.sectionId === state.activeSectionId).length
-}

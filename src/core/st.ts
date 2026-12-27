@@ -558,6 +558,42 @@ export function stripVarBlocks(source: string): StripVarResult {
   return { source: result, removed: ranges.length }
 }
 
+/** Build 0-based start offsets for every line, counting LF, CRLF and lone CR line breaks. */
+export function buildLineStarts(source: string): number[] {
+  const lineStarts = [0]
+  for (let i = 0; i < source.length; i += 1) {
+    const char = source[i]
+    if (char === '\n' || (char === '\r' && source[i + 1] !== '\n')) {
+      lineStarts.push(i + 1)
+    }
+  }
+  return lineStarts
+}
+
+/** Line and column of `index` using a precomputed `buildLineStarts` table. */
+export function positionAtWithLineStarts(
+  lineStarts: readonly number[],
+  index: number
+): { line: number; column: number } {
+  if (lineStarts.length === 0) {
+    return { line: 1, column: index + 1 }
+  }
+  if (index <= lineStarts[0]) {
+    return { line: 1, column: index - lineStarts[0] + 1 }
+  }
+  let low = 0
+  let high = lineStarts.length - 1
+  while (low < high) {
+    const mid = low + ((high - low + 1) >>> 1)
+    if (lineStarts[mid] <= index) {
+      low = mid
+    } else {
+      high = mid - 1
+    }
+  }
+  return { line: low + 1, column: index - lineStarts[low] + 1 }
+}
+
 /** Line and column of `index`, counting LF, CRLF and lone CR line breaks. */
 export function positionAt(source: string, index: number): { line: number; column: number } {
   let line = 1
@@ -602,6 +638,7 @@ export function extractRawCalls(source: string): RawCall[] {
   const pattern =
     /(?:(?<owner>[A-Za-z_][A-Za-z0-9_]*)[ \t]*\.[ \t]*)?(?<name>[A-Za-z_][A-Za-z0-9_]*)[ \t]*\(/g
   const calls: RawCall[] = []
+  const lineStarts = buildLineStarts(source)
   let match: RegExpExecArray | null
   while ((match = pattern.exec(masked)) !== null) {
     const name = match.groups?.name ?? ''
@@ -627,7 +664,7 @@ export function extractRawCalls(source: string): RawCall[] {
       }
       if (!findLibraryEntry(upper) || !(comma || upper === 'NOT')) continue
     }
-    const position = positionAt(source, match.index)
+    const position = positionAtWithLineStarts(lineStarts, match.index)
     calls.push({
       name,
       owner,
@@ -663,10 +700,11 @@ export function searchSource(
   }
   const matches: StSearchMatch[] = []
   const lines = source.split('\n')
+  const lineStarts = buildLineStarts(source)
   let match: RegExpExecArray | null
   while ((match = regex.exec(source)) !== null) {
     if (match.index === regex.lastIndex) regex.lastIndex += 1
-    const position = positionAt(source, match.index)
+    const position = positionAtWithLineStarts(lineStarts, match.index)
     const lineText = (lines[position.line - 1] ?? '').replace(/\r$/, '')
     matches.push({
       start: match.index,
