@@ -210,7 +210,7 @@ function onExport(): void {
               <VariablesPanel />
             </template>
             <template #b>
-              <CodeEditor v-if="section" :key="`${state.doc?.fileName}:${section.id}:${section.language}`" :section="section" />
+              <CodeEditor v-if="section" :section="section" />
               <section v-else class="panel">
                 <div class="empty-hint">{{ t('app.emptyEditor') }}</div>
               </section>

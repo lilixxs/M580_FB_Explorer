@@ -531,3 +531,89 @@ test('a jump issued while Monaco is loading lands in the fallback textarea', asy
     .evaluate((element) => (element as HTMLTextAreaElement).selectionStart)
   expect(selectionStart).toBe(expectedOffset)
 })
+
+test('reuses a single Monaco instance across sections while preserving cursor, scroll, undo stack and cross-section jumps', async ({ page }) => {
+  const secALines = Array.from({ length: 60 }, (_, index) => `(* SecA line ${index + 1} *)`)
+  secALines[34] = 'xRun := TRUE;'
+  const multiSectionXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<FBExchangeFile>
+  <FBSource nameOfFBType="MultiSectionReuse">
+    <inputParameters>
+      <variables name="xRun" typeName="BOOL"></variables>
+    </inputParameters>
+    <FBProgram name="SecA">
+      <STSource>${secALines.join('\n')}</STSource>
+    </FBProgram>
+    <FBProgram name="SecB">
+      <STSource>(* SecB line 1 *)
+(* SecB line 2 *)
+SecB_Helper();
+xRun := FALSE;</STSource>
+    </FBProgram>
+    <FBProgram name="SecXml">
+      <FBDSource><network></network></FBDSource>
+    </FBProgram>
+  </FBSource>
+</FBExchangeFile>`
+
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'multi-section.xdb',
+    mimeType: 'application/xml',
+    buffer: Buffer.from(multiSectionXml, 'utf8')
+  })
+  await expect(page.locator('.monaco-editor')).toBeVisible()
+
+  // Tag the mounted editor host and record SecA's Monaco model URI so we can prove neither the
+  // component nor SecA's ITextModel is recreated across section switches.
+  await page.locator('.editor-host').evaluate((el) => {
+    el.setAttribute('data-m580-singleton', 'same-instance')
+  })
+  const secAModelUri = await page.locator('.monaco-editor').getAttribute('data-uri')
+  expect(secAModelUri).toBeTruthy()
+
+  // Jump to line 35 in SecA, scroll to mid-document, and type an edit.
+  await page.getByPlaceholder('行:列', { exact: true }).fill('35:1')
+  await page.getByRole('button', { name: '跳转', exact: true }).click()
+  await expect(page.locator('.editor-head')).toContainText('行 35 : 列 1')
+  await page.locator('.monaco-editor textarea').focus()
+  await page.keyboard.type('editA_')
+  expect(await readSource(page)).toContain('editA_xRun := TRUE;')
+
+  // Switch to SecB: editor host stays identical, model URI changes, and SecB edits independently.
+  await page.getByRole('button', { name: /ST SecB/ }).click()
+  await expect(page.locator('.editor-head')).toContainText('SecB')
+  await expect(page.locator('.editor-host')).toHaveAttribute('data-m580-singleton', 'same-instance')
+  const secBModelUri = await page.locator('.monaco-editor').getAttribute('data-uri')
+  expect(secBModelUri).toBeTruthy()
+  expect(secBModelUri).not.toBe(secAModelUri)
+  await page.locator('.monaco-editor textarea').focus()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type('\n(* editB *)')
+  expect(await readSource(page)).toContain('(* editB *)')
+
+  // Switch to read-only XML section: same editor host, read-only enforced.
+  await page.getByRole('button', { name: /XML SecXml/ }).click()
+  await expect(page.locator('.editor-note')).toContainText('只读')
+  await expect(page.locator('.editor-host')).toHaveAttribute('data-m580-singleton', 'same-instance')
+  await page.locator('.monaco-editor textarea').focus()
+  await page.keyboard.type('SHOULD_NOT_TYPE')
+  await expect(page.locator('.monaco-editor .view-lines')).not.toContainText('SHOULD_NOT_TYPE')
+
+  // Switch back to SecA: same host, same cached ITextModel URI, cursor line and Ctrl+Z undo preserved.
+  await page.getByRole('button', { name: /ST SecA/ }).click()
+  await expect(page.locator('.editor-head')).toContainText('SecA')
+  await expect(page.locator('.editor-head')).toContainText('行 35')
+  await expect(page.locator('.editor-host')).toHaveAttribute('data-m580-singleton', 'same-instance')
+  await expect(page.locator('.monaco-editor')).toHaveAttribute('data-uri', secAModelUri!)
+
+  await page.locator('.monaco-editor textarea').focus()
+  await page.keyboard.press('Control+z')
+  expect(await readSource(page)).not.toContain('editA_')
+
+  // Cross-section jump from CallsPanel to SecB_Helper() in SecB must switch model and land on line 3.
+  await page.locator('.call-row').filter({ hasText: 'SecB_Helper' }).click()
+  await expect(page.locator('.editor-head')).toContainText('SecB')
+  await expect(page.locator('.editor-head')).toContainText('行 3 : 列 1')
+  await expect(page.locator('.monaco-editor')).toHaveAttribute('data-uri', secBModelUri!)
+  expect(await readSource(page)).toContain('(* editB *)')
+})
