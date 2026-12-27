@@ -31,70 +31,97 @@ vi.mock('monaco-editor/esm/vs/editor/editor.worker?worker', () => ({
   default: class MockWorker {}
 }))
 
-vi.mock('monaco-editor/esm/vs/editor/editor.all', () => ({}))
 vi.mock('monaco-editor/esm/vs/basic-languages/xml/xml.contribution', () => ({}))
 
-vi.mock('monaco-editor/esm/vs/editor/editor.api', () => {
-  const model = {
-    getValue: () => mockState.mockModelValue,
-    getWordAtPosition: (pos: { lineNumber: number; column: number }) =>
-      getWordAt(mockState.mockModelValue, pos.lineNumber, pos.column),
-    getLineCount: () => mockState.mockModelValue.split(/\r\n|\r|\n/).length,
-    getLineMaxColumn: (line: number) =>
-      (mockState.mockModelValue.split(/\r\n|\r|\n/)[line - 1]?.length ?? 0) + 1,
-    getLineContent: (line: number) => mockState.mockModelValue.split(/\r\n|\r|\n/)[line - 1] ?? '',
-    getEOL: () => '\n',
-    findMatches: () => [],
-    getFullModelRange: () => ({ startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 1 })
+vi.mock('../src/core/monacoCore', () => {
+  const makeModel = (initialValue: string, initialLanguage: string) => {
+    let language = initialLanguage
+    let disposed = false
+    mockState.mockModelValue = initialValue
+    return {
+      getValue: () => mockState.mockModelValue,
+      setValue: (next: string) => {
+        mockState.mockModelValue = next
+      },
+      getLanguageId: () => language,
+      setLanguage: (next: string) => {
+        language = next
+      },
+      isDisposed: () => disposed,
+      dispose: () => {
+        disposed = true
+      },
+      getWordAtPosition: (pos: { lineNumber: number; column: number }) =>
+        getWordAt(mockState.mockModelValue, pos.lineNumber, pos.column),
+      getLineCount: () => mockState.mockModelValue.split(/\r\n|\r|\n/).length,
+      getLineMaxColumn: (line: number) =>
+        (mockState.mockModelValue.split(/\r\n|\r|\n/)[line - 1]?.length ?? 0) + 1,
+      getLineContent: (line: number) => mockState.mockModelValue.split(/\r\n|\r|\n/)[line - 1] ?? '',
+      getEOL: () => '\n',
+      findMatches: () => [],
+      getFullModelRange: () => ({ startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 1 })
+    }
   }
 
   return {
-    KeyMod: { CtrlCmd: 2048, Shift: 1024, Alt: 512 },
-    KeyCode: { KeyF: 36, KeyH: 38, KeyG: 37, KeyS: 49, KeyK: 41 },
-    languages: {
-      getLanguages: () => [],
-      register: () => {},
-      setMonarchTokensProvider: () => {},
-      setLanguageConfiguration: () => {},
-      registerCompletionItemProvider: () => ({ dispose: () => {} }),
-      registerDocumentFormattingEditProvider: () => ({ dispose: () => {} }),
-      CompletionItemKind: { Keyword: 1, Function: 2, Variable: 3, Snippet: 4 },
-      CompletionItemInsertTextRule: { InsertAsSnippet: 4 }
-    },
-    editor: {
-      defineTheme: () => {},
-      create: (_el: HTMLElement, options: { value: string }) => {
-        mockState.mockModelValue = options.value
-        return {
-          getValue: () => mockState.mockModelValue,
-          setValue: (next: string) => {
-            mockState.mockModelValue = next
-          },
-          getModel: () => model,
-          getPosition: () => ({ lineNumber: 1, column: 1 }),
-          setPosition: () => {},
-          revealPositionInCenter: () => {},
-          focus: () => {},
-          getSelection: () => null,
-          setSelection: () => {},
-          revealRangeInCenter: () => {},
-          createDecorationsCollection: () => ({ set: () => {}, clear: () => {} }),
-          onDidChangeModelContent: (cb: () => void) => {
-            mockState.activeContentHandler = cb
-            return { dispose: () => {} }
-          },
-          onDidChangeCursorPosition: () => ({ dispose: () => {} }),
-          onMouseDown: (
-            cb: (event: { target: { position: { lineNumber: number; column: number } | null } }) => void
-          ) => {
-            mockState.activeMouseHandler = cb
-            return { dispose: () => {} }
-          },
-          addAction: () => ({ dispose: () => {} }),
-          getAction: () => null,
-          executeEdits: () => true,
-          pushUndoStop: () => {},
-          dispose: () => {}
+    monaco: {
+      KeyMod: { CtrlCmd: 2048, Shift: 1024, Alt: 512 },
+      KeyCode: { KeyF: 36, KeyH: 38, KeyG: 37, KeyS: 49, KeyK: 41 },
+      languages: {
+        getLanguages: () => [],
+        register: () => {},
+        setMonarchTokensProvider: () => {},
+        setLanguageConfiguration: () => {},
+        registerCompletionItemProvider: () => ({ dispose: () => {} }),
+        registerDocumentFormattingEditProvider: () => ({ dispose: () => {} }),
+        CompletionItemKind: { Keyword: 1, Function: 2, Variable: 3, Snippet: 4 },
+        CompletionItemInsertTextRule: { InsertAsSnippet: 4 }
+      },
+      editor: {
+        defineTheme: () => {},
+        createModel: (value: string, language: string) => makeModel(value, language),
+        setModelLanguage: (model: ReturnType<typeof makeModel>, language: string) => {
+          model.setLanguage(language)
+        },
+        create: (_el: HTMLElement, options: { value?: string; model?: ReturnType<typeof makeModel> | null }) => {
+          let activeModel = options.model ?? makeModel(options.value ?? '', 'st')
+          return {
+            getValue: () => activeModel.getValue(),
+            setValue: (next: string) => {
+              activeModel.setValue(next)
+            },
+            getModel: () => activeModel,
+            setModel: (next: ReturnType<typeof makeModel> | null) => {
+              if (next) activeModel = next
+            },
+            updateOptions: () => {},
+            saveViewState: () => null,
+            restoreViewState: () => {},
+            getPosition: () => ({ lineNumber: 1, column: 1 }),
+            setPosition: () => {},
+            revealPositionInCenter: () => {},
+            focus: () => {},
+            getSelection: () => null,
+            setSelection: () => {},
+            revealRangeInCenter: () => {},
+            createDecorationsCollection: () => ({ set: () => {}, clear: () => {} }),
+            onDidChangeModelContent: (cb: () => void) => {
+              mockState.activeContentHandler = cb
+              return { dispose: () => {} }
+            },
+            onDidChangeCursorPosition: () => ({ dispose: () => {} }),
+            onMouseDown: (
+              cb: (event: { target: { position: { lineNumber: number; column: number } | null } }) => void
+            ) => {
+              mockState.activeMouseHandler = cb
+              return { dispose: () => {} }
+            },
+            addAction: () => ({ dispose: () => {} }),
+            getAction: () => null,
+            executeEdits: () => true,
+            pushUndoStop: () => {},
+            dispose: () => {}
+          }
         }
       }
     }

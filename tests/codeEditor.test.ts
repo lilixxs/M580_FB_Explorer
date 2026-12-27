@@ -98,9 +98,8 @@ const mockHarness = vi.hoisted(() => ({
 vi.mock('monaco-editor/esm/vs/editor/editor.worker?worker', () => ({
   default: class FakeWorker {}
 }))
-vi.mock('monaco-editor/esm/vs/editor/editor.all', () => ({}))
 vi.mock('monaco-editor/esm/vs/basic-languages/xml/xml.contribution', () => ({}))
-vi.mock('monaco-editor/esm/vs/editor/editor.api', () => {
+vi.mock('../src/core/monacoCore', () => {
   function makeModel(initialValue: string, initialLanguage: string): MockModel {
     const model: MockModel = {
       id: ++mockHarness.modelCounter,
@@ -139,134 +138,136 @@ vi.mock('monaco-editor/esm/vs/editor/editor.api', () => {
   }
 
   return {
-    KeyMod: { CtrlCmd: 2048 },
-    KeyCode: { KeyS: 49 },
-    Range: class FakeRange {
-      constructor(
-        public startLineNumber: number,
-        public startColumn: number,
-        public endLineNumber: number,
-        public endColumn: number
-      ) {}
-    },
-    languages: {
-      CompletionItemKind: { Variable: 1, Class: 2, Function: 3, Keyword: 4, Snippet: 5 },
-      CompletionItemInsertTextRule: { InsertAsSnippet: 4 },
-      getLanguages: () => Array.from(mockHarness.registeredLanguages).map((id) => ({ id })),
-      register: ({ id }: { id: string }) => {
-        mockHarness.registeredLanguages.add(id)
+    monaco: {
+      KeyMod: { CtrlCmd: 2048 },
+      KeyCode: { KeyS: 49 },
+      Range: class FakeRange {
+        constructor(
+          public startLineNumber: number,
+          public startColumn: number,
+          public endLineNumber: number,
+          public endColumn: number
+        ) {}
       },
-      setLanguageConfiguration: vi.fn(),
-      setMonarchTokensProvider: vi.fn(),
-      registerCompletionItemProvider: vi.fn(() => {
-        mockHarness.completionRegisterCalls += 1
-        return { dispose: vi.fn() }
-      }),
-      registerDocumentFormattingEditProvider: vi.fn(() => {
-        mockHarness.formattingRegisterCalls += 1
-        return { dispose: vi.fn() }
-      })
-    },
-    editor: {
-      defineTheme: vi.fn(),
-      createModel: vi.fn((value: string, language: string) => makeModel(value, language)),
-      setModelLanguage: vi.fn((model: MockModel, language: string) => {
-        model.language = language
-      }),
-      create: vi.fn((_host: HTMLElement, options: { model?: MockModel | null; readOnly?: boolean }) => {
-        if (mockHarness.failLoad) {
-          throw new Error('Mock Monaco init failure')
-        }
-        mockHarness.createEditorCalls += 1
-        const editor: MockEditor = {
-          model: options.model ?? null,
-          readOnly: Boolean(options.readOnly),
-          position: { lineNumber: 1, column: 1 },
-          scrollTop: 0,
-          scrollLeft: 0,
-          disposed: false,
-          decorationsClearCount: 0,
-          decorationsSetCount: 0,
-          contentListeners: [],
-          cursorListeners: [],
-          revealHistory: [],
-          getModel: () => editor.model,
-          setModel: vi.fn((model: MockModel | null) => {
-            editor.model = model
-          }),
-          getValue: vi.fn(() => editor.model?.value ?? ''),
-          setValue: vi.fn((v: string) => {
-            if (editor.model) {
-              editor.model.value = v
+      languages: {
+        CompletionItemKind: { Variable: 1, Class: 2, Function: 3, Keyword: 4, Snippet: 5 },
+        CompletionItemInsertTextRule: { InsertAsSnippet: 4 },
+        getLanguages: () => Array.from(mockHarness.registeredLanguages).map((id) => ({ id })),
+        register: ({ id }: { id: string }) => {
+          mockHarness.registeredLanguages.add(id)
+        },
+        setLanguageConfiguration: vi.fn(),
+        setMonarchTokensProvider: vi.fn(),
+        registerCompletionItemProvider: vi.fn(() => {
+          mockHarness.completionRegisterCalls += 1
+          return { dispose: vi.fn() }
+        }),
+        registerDocumentFormattingEditProvider: vi.fn(() => {
+          mockHarness.formattingRegisterCalls += 1
+          return { dispose: vi.fn() }
+        })
+      },
+      editor: {
+        defineTheme: vi.fn(),
+        createModel: vi.fn((value: string, language: string) => makeModel(value, language)),
+        setModelLanguage: vi.fn((model: MockModel, language: string) => {
+          model.language = language
+        }),
+        create: vi.fn((_host: HTMLElement, options: { model?: MockModel | null; readOnly?: boolean }) => {
+          if (mockHarness.failLoad) {
+            throw new Error('Mock Monaco init failure')
+          }
+          mockHarness.createEditorCalls += 1
+          const editor: MockEditor = {
+            model: options.model ?? null,
+            readOnly: Boolean(options.readOnly),
+            position: { lineNumber: 1, column: 1 },
+            scrollTop: 0,
+            scrollLeft: 0,
+            disposed: false,
+            decorationsClearCount: 0,
+            decorationsSetCount: 0,
+            contentListeners: [],
+            cursorListeners: [],
+            revealHistory: [],
+            getModel: () => editor.model,
+            setModel: vi.fn((model: MockModel | null) => {
+              editor.model = model
+            }),
+            getValue: vi.fn(() => editor.model?.value ?? ''),
+            setValue: vi.fn((v: string) => {
+              if (editor.model) {
+                editor.model.value = v
+                for (const cb of editor.contentListeners) cb()
+              }
+            }),
+            updateOptions: vi.fn((opts: { readOnly?: boolean }) => {
+              if (typeof opts.readOnly === 'boolean') editor.readOnly = opts.readOnly
+            }),
+            saveViewState: vi.fn(() => ({
+              position: { ...editor.position },
+              scrollTop: editor.scrollTop,
+              scrollLeft: editor.scrollLeft
+            })),
+            restoreViewState: vi.fn((viewState: MockViewState | null) => {
+              if (!viewState) return
+              editor.position = { ...viewState.position }
+              editor.scrollTop = viewState.scrollTop
+              editor.scrollLeft = viewState.scrollLeft
+            }),
+            getPosition: () => ({ ...editor.position }),
+            setPosition: vi.fn((pos: { lineNumber: number; column: number }) => {
+              editor.position = { ...pos }
+            }),
+            revealPositionInCenter: vi.fn((pos: { lineNumber: number; column: number }) => {
+              editor.revealHistory.push({
+                model: editor.model,
+                lineNumber: pos.lineNumber,
+                column: pos.column
+              })
+            }),
+            setSelection: vi.fn(),
+            revealRangeInCenter: vi.fn(),
+            setScrollTop: (top: number) => {
+              editor.scrollTop = top
+            },
+            setScrollLeft: (left: number) => {
+              editor.scrollLeft = left
+            },
+            focus: vi.fn(),
+            getSelection: () => null,
+            getAction: () => null,
+            createDecorationsCollection: () => ({
+              clear: () => {
+                editor.decorationsClearCount += 1
+              },
+              set: () => {
+                editor.decorationsSetCount += 1
+              }
+            }),
+            onDidChangeModelContent: (cb: () => void) => {
+              editor.contentListeners.push(cb)
+              return { dispose: vi.fn() }
+            },
+            onDidChangeCursorPosition: (cb: (e: { position: { lineNumber: number; column: number } }) => void) => {
+              editor.cursorListeners.push(cb)
+              return { dispose: vi.fn() }
+            },
+            onMouseDown: () => ({ dispose: vi.fn() }),
+            addAction: () => ({ dispose: vi.fn() }),
+            dispose: vi.fn(() => {
+              editor.disposed = true
+            }),
+            simulateUserEdit: (nextValue: string) => {
+              if (!editor.model) throw new Error('No active model')
+              editor.model.value = nextValue
               for (const cb of editor.contentListeners) cb()
             }
-          }),
-          updateOptions: vi.fn((opts: { readOnly?: boolean }) => {
-            if (typeof opts.readOnly === 'boolean') editor.readOnly = opts.readOnly
-          }),
-          saveViewState: vi.fn(() => ({
-            position: { ...editor.position },
-            scrollTop: editor.scrollTop,
-            scrollLeft: editor.scrollLeft
-          })),
-          restoreViewState: vi.fn((viewState: MockViewState | null) => {
-            if (!viewState) return
-            editor.position = { ...viewState.position }
-            editor.scrollTop = viewState.scrollTop
-            editor.scrollLeft = viewState.scrollLeft
-          }),
-          getPosition: () => ({ ...editor.position }),
-          setPosition: vi.fn((pos: { lineNumber: number; column: number }) => {
-            editor.position = { ...pos }
-          }),
-          revealPositionInCenter: vi.fn((pos: { lineNumber: number; column: number }) => {
-            editor.revealHistory.push({
-              model: editor.model,
-              lineNumber: pos.lineNumber,
-              column: pos.column
-            })
-          }),
-          setSelection: vi.fn(),
-          revealRangeInCenter: vi.fn(),
-          setScrollTop: (top: number) => {
-            editor.scrollTop = top
-          },
-          setScrollLeft: (left: number) => {
-            editor.scrollLeft = left
-          },
-          focus: vi.fn(),
-          getSelection: () => null,
-          getAction: () => null,
-          createDecorationsCollection: () => ({
-            clear: () => {
-              editor.decorationsClearCount += 1
-            },
-            set: () => {
-              editor.decorationsSetCount += 1
-            }
-          }),
-          onDidChangeModelContent: (cb: () => void) => {
-            editor.contentListeners.push(cb)
-            return { dispose: vi.fn() }
-          },
-          onDidChangeCursorPosition: (cb: (e: { position: { lineNumber: number; column: number } }) => void) => {
-            editor.cursorListeners.push(cb)
-            return { dispose: vi.fn() }
-          },
-          onMouseDown: () => ({ dispose: vi.fn() }),
-          addAction: () => ({ dispose: vi.fn() }),
-          dispose: vi.fn(() => {
-            editor.disposed = true
-          }),
-          simulateUserEdit: (nextValue: string) => {
-            if (!editor.model) throw new Error('No active model')
-            editor.model.value = nextValue
-            for (const cb of editor.contentListeners) cb()
           }
-        }
-        mockHarness.editors.push(editor)
-        return editor
-      })
+          mockHarness.editors.push(editor)
+          return editor
+        })
+      }
     }
   }
 })
@@ -320,9 +321,9 @@ function mountReactiveEditor(): void {
   app.mount(host)
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   mockHarness.reset()
-  setLocale('zh-CN')
+  await setLocale('zh-CN')
   loadExchangeXml(MULTI_SECTION_XML, 'MultiSecFB.xdb')
 })
 
@@ -466,7 +467,7 @@ describe('CodeEditor single Monaco instance with multi-ITextModel & sync guard',
     expect(firstDocModels.every((m) => !m.isDisposed())).toBe(true)
 
     // Loading a demo replaces state.doc and must dispose all previous models.
-    loadDemoFile(0)
+    await loadDemoFile(0)
     await nextTick()
 
     expect(firstDocModels.every((m) => m.isDisposed())).toBe(true)
@@ -499,7 +500,7 @@ describe('CodeEditor single Monaco instance with multi-ITextModel & sync guard',
     expect(mockHarness.completionRegisterCalls).toBe(1)
     expect(mockHarness.formattingRegisterCalls).toBe(1)
 
-    setLocale('en')
+    await setLocale('en')
     await nextTick()
 
     expect(mockHarness.createEditorCalls).toBe(1)

@@ -445,12 +445,27 @@ function resolveCallTarget(
   return { kind: 'unknown', targetId: '', targetName: name }
 }
 
-function buildSectionCalls(section: ProgramSection): CallRef[] {
+function buildSectionLookup(doc: ParsedDocument): Map<string, ProgramSection> {
+  const byName = new Map<string, ProgramSection>()
+  for (const section of doc.sections) {
+    const key = section.name.toUpperCase()
+    if (!byName.has(key)) byName.set(key, section)
+  }
+  return byName
+}
+
+function buildSectionCalls(
+  section: ProgramSection,
+  variableByName: ReadonlyMap<string, VariableDef>,
+  sectionByName: ReadonlyMap<string, ProgramSection>
+): CallRef[] {
   if (section.language !== 'ST') return []
   const lines = section.stSource.split(/\r\n|\r|\n/)
   const rawCalls = extractRawCalls(section.stSource)
   return rawCalls.map((raw, index) => {
-    const target = raw.owner ? resolveCallTarget(raw.owner) : resolveCallTarget(raw.name)
+    const target = raw.owner
+      ? resolveCallTarget(raw.owner, variableByName, sectionByName)
+      : resolveCallTarget(raw.name, variableByName, sectionByName)
     const displayName = raw.owner ? `${raw.owner}.${raw.name}` : raw.name
     let kind: CallKind = target.kind
     if (raw.owner && target.kind !== 'variable') kind = 'unknown'
@@ -478,44 +493,42 @@ function buildVariableLookup(doc: ParsedDocument): {
   const byName = new Map<string, VariableDef>()
   for (const variable of doc.variables) {
     const key = variable.name.trim().toUpperCase()
-    if (key) byName.set(key, variable)
+    if (key && !byName.has(key)) byName.set(key, variable)
   }
-  const variableByName = new Map<string, VariableDef>()
-  for (const variable of state.doc.variables) {
-    const key = variable.name.toUpperCase()
-    if (!variableByName.has(key)) variableByName.set(key, variable)
-  }
-  const sectionByName = new Map<string, ProgramSection>()
-  for (const section of state.doc.sections) {
-    const key = section.name.toUpperCase()
-    if (!sectionByName.has(key)) sectionByName.set(key, section)
-  }
-  const calls: CallRef[] = []
-  for (const section of state.doc.sections) {
-    if (section.language !== 'ST') continue
-    const lines = section.stSource.split(/\r\n|\r|\n/)
-    const rawCalls = extractRawCalls(section.stSource)
-    rawCalls.forEach((raw, index) => {
-      const target = raw.owner
-        ? resolveCallTarget(raw.owner, variableByName, sectionByName)
-        : resolveCallTarget(raw.name, variableByName, sectionByName)
-      const displayName = raw.owner ? `${raw.owner}.${raw.name}` : raw.name
-      let kind: CallKind = target.kind
-      if (raw.owner && target.kind !== 'variable') kind = 'unknown'
-      calls.push({
-        id: `${section.id}-call-${index + 1}`,
-        sectionId: section.id,
-        sectionName: section.name,
-        name: raw.name,
-        owner: raw.owner,
-        displayName,
-        line: raw.line,
-        column: raw.column,
-        snippet: lines[raw.line - 1]?.trim() ?? '',
-        kind,
-        targetName: target.targetName,
-        targetId: target.targetId
-      })
+  return { byName, names: new Set(byName.keys()) }
+}
+
+/**
+ * Plain uses of declared variables in one ST section.
+ *
+ * Kept out of `state.calls` on purpose: the MCP `state.calls` payload must stay a call list.
+ */
+function buildSectionVariableReferences(
+  section: ProgramSection,
+  byName: Map<string, VariableDef>,
+  names: ReadonlySet<string>
+): CallRef[] {
+  if (section.language !== 'ST') return []
+  const lines = section.stSource.split(/\r\n|\r|\n/)
+  const references: CallRef[] = []
+  extractVariableReferences(section.stSource, names).forEach((extracted, index) => {
+    const variable = byName.get(extracted.name.toUpperCase())
+    if (!variable) return
+    references.push({
+      id: `${section.id}-ref-${index + 1}`,
+      sectionId: section.id,
+      sectionName: section.name,
+      name: extracted.name,
+      owner: '',
+      displayName: extracted.name,
+      line: extracted.line,
+      column: extracted.column,
+      kind: 'variable',
+      targetName: variable.name,
+      targetId: variable.id,
+      snippet: lines[extracted.line - 1]?.trim() ?? '',
+      reference: true,
+      access: extracted.access
     })
   })
   return references
@@ -550,6 +563,7 @@ function refreshSelectedSections(sectionIds: string[]): boolean {
   if (!doc || sectionIds.length === 0) return false
   const targetIds = new Set(sectionIds)
   const { byName, names } = buildVariableLookup(doc)
+  const sectionByName = buildSectionLookup(doc)
   const nextCalls = new Map<string, CallRef[]>()
   const nextReferences = new Map<string, CallRef[]>()
   let updated = false
@@ -558,7 +572,7 @@ function refreshSelectedSections(sectionIds: string[]): boolean {
     if (!targetIds.has(section.id)) continue
     staleAnalysisSections.delete(section.id)
     if (section.language !== 'ST') continue
-    nextCalls.set(section.id, buildSectionCalls(section))
+    nextCalls.set(section.id, buildSectionCalls(section, byName, sectionByName))
     nextReferences.set(section.id, buildSectionVariableReferences(section, byName, names))
     updated = true
   }
@@ -599,9 +613,10 @@ export function refreshCalls(): void {
   const calls: CallRef[] = []
   const references: CallRef[] = []
   const { byName, names } = buildVariableLookup(doc)
+  const sectionByName = buildSectionLookup(doc)
   for (const section of doc.sections) {
     if (section.language !== 'ST') continue
-    calls.push(...buildSectionCalls(section))
+    calls.push(...buildSectionCalls(section, byName, sectionByName))
     references.push(...buildSectionVariableReferences(section, byName, names))
   }
   state.calls = calls
