@@ -398,19 +398,53 @@ function sectionMonacoLanguage(section: ProgramSection): 'st' | 'xml' {
   return section.language === 'ST' ? 'st' : 'xml'
 }
 
+function isLanguageRegistered(monaco: typeof Monaco, languageId: string): boolean {
+  return monaco.languages.getLanguages().some((lang) => lang.id === languageId)
+}
+
+function ensureXmlSupportForSection(
+  monaco: typeof Monaco,
+  sectionId: string,
+  model: Monaco.editor.ITextModel
+): void {
+  void ensureXmlLanguage()
+    .then(() => {
+      if (unmounted || model.isDisposed() || models.get(sectionId) !== model) return
+      if (model.getLanguageId() !== 'xml') {
+        monaco.editor.setModelLanguage(model, 'xml')
+      }
+    })
+    .catch(() => {
+      // Keep plain-text XML rendering if the optional XML tokenizer chunk fails to load.
+    })
+}
+
 function getOrCreateModel(monaco: typeof Monaco, section: ProgramSection): Monaco.editor.ITextModel {
   const existing = models.get(section.id)
   const expectedLanguage = sectionMonacoLanguage(section)
   const expectedSource = sectionSource(section)
   if (existing && !existing.isDisposed()) {
-    if (existing.getLanguageId() !== expectedLanguage) {
+    if (expectedLanguage === 'xml') {
+      if (isLanguageRegistered(monaco, 'xml')) {
+        if (existing.getLanguageId() !== 'xml') {
+          monaco.editor.setModelLanguage(existing, 'xml')
+        }
+      } else {
+        ensureXmlSupportForSection(monaco, section.id, existing)
+      }
+    } else if (existing.getLanguageId() !== expectedLanguage) {
       monaco.editor.setModelLanguage(existing, expectedLanguage)
     }
     return existing
   }
-  const model = monaco.editor.createModel(expectedSource, expectedLanguage)
+  const initialLanguage =
+    expectedLanguage === 'xml' && !isLanguageRegistered(monaco, 'xml') ? 'plaintext' : expectedLanguage
+  const model = monaco.editor.createModel(expectedSource, initialLanguage)
   models.set(section.id, model)
   lastSyncedSource.set(section.id, expectedSource)
+  if (expectedLanguage === 'xml' && initialLanguage !== 'xml') {
+    ensureXmlSupportForSection(monaco, section.id, model)
+  }
   return model
 }
 
@@ -649,7 +683,11 @@ watch(
     if (!model) return
     const expectedLanguage = sectionMonacoLanguage(props.section)
     if (model.getLanguageId() !== expectedLanguage) {
-      monaco.editor.setModelLanguage(model, expectedLanguage)
+      if (expectedLanguage === 'xml' && !isLanguageRegistered(monaco, 'xml')) {
+        ensureXmlSupportForSection(monaco, props.section.id, model)
+      } else {
+        monaco.editor.setModelLanguage(model, expectedLanguage)
+      }
       editor.updateOptions({ readOnly: isReadOnly.value })
     }
     const nextValue = sectionSource(props.section)

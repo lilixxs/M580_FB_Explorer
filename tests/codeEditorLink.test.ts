@@ -27,28 +27,37 @@ function getWordAt(source: string, lineNumber: number, column: number) {
   }
 }
 
-vi.mock('monaco-editor/esm/vs/editor/editor.worker?worker', () => ({
-  default: class MockWorker {}
-}))
-
-vi.mock('monaco-editor/esm/vs/editor/editor.all', () => ({}))
-vi.mock('monaco-editor/esm/vs/basic-languages/xml/xml.contribution', () => ({}))
-
-vi.mock('monaco-editor/esm/vs/editor/editor.api', () => {
-  const model = {
-    getValue: () => mockState.mockModelValue,
-    getWordAtPosition: (pos: { lineNumber: number; column: number }) =>
-      getWordAt(mockState.mockModelValue, pos.lineNumber, pos.column),
-    getLineCount: () => mockState.mockModelValue.split(/\r\n|\r|\n/).length,
-    getLineMaxColumn: (line: number) =>
-      (mockState.mockModelValue.split(/\r\n|\r|\n/)[line - 1]?.length ?? 0) + 1,
-    getLineContent: (line: number) => mockState.mockModelValue.split(/\r\n|\r|\n/)[line - 1] ?? '',
-    getEOL: () => '\n',
-    findMatches: () => [],
-    getFullModelRange: () => ({ startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 1 })
+vi.mock('../src/core/monacoRuntime', () => {
+  function createMockModel(initialValue: string, initialLanguage: string) {
+    let language = initialLanguage
+    let disposed = false
+    mockState.mockModelValue = initialValue
+    return {
+      getValue: () => mockState.mockModelValue,
+      setValue: (next: string) => {
+        mockState.mockModelValue = next
+      },
+      getLanguageId: () => language,
+      setLanguageId: (next: string) => {
+        language = next
+      },
+      isDisposed: () => disposed,
+      dispose: () => {
+        disposed = true
+      },
+      getWordAtPosition: (pos: { lineNumber: number; column: number }) =>
+        getWordAt(mockState.mockModelValue, pos.lineNumber, pos.column),
+      getLineCount: () => mockState.mockModelValue.split(/\r\n|\r|\n/).length,
+      getLineMaxColumn: (line: number) =>
+        (mockState.mockModelValue.split(/\r\n|\r|\n/)[line - 1]?.length ?? 0) + 1,
+      getLineContent: (line: number) => mockState.mockModelValue.split(/\r\n|\r|\n/)[line - 1] ?? '',
+      getEOL: () => '\n',
+      findMatches: () => [],
+      getFullModelRange: () => ({ startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 1 })
+    }
   }
 
-  return {
+  const fakeMonaco = {
     KeyMod: { CtrlCmd: 2048, Shift: 1024, Alt: 512 },
     KeyCode: { KeyF: 36, KeyH: 38, KeyG: 37, KeyS: 49, KeyK: 41 },
     languages: {
@@ -63,16 +72,33 @@ vi.mock('monaco-editor/esm/vs/editor/editor.api', () => {
     },
     editor: {
       defineTheme: () => {},
-      create: (_el: HTMLElement, options: { value: string }) => {
-        mockState.mockModelValue = options.value
+      createModel: (value: string, language: string) => createMockModel(value, language),
+      setModelLanguage: (model: ReturnType<typeof createMockModel>, language: string) => {
+        model.setLanguageId(language)
+      },
+      create: (
+        _el: HTMLElement,
+        options: { value?: string; model?: ReturnType<typeof createMockModel> | null }
+      ) => {
+        let activeModel: ReturnType<typeof createMockModel> | null =
+          options.model ?? createMockModel(options.value ?? '', 'st')
+        if (options.value !== undefined) mockState.mockModelValue = options.value
         return {
-          getValue: () => mockState.mockModelValue,
+          getValue: () => activeModel?.getValue() ?? mockState.mockModelValue,
           setValue: (next: string) => {
             mockState.mockModelValue = next
           },
-          getModel: () => model,
+          getModel: () => activeModel,
+          setModel: (nextModel: ReturnType<typeof createMockModel> | null) => {
+            activeModel = nextModel
+          },
+          updateOptions: () => {},
+          saveViewState: () => null,
+          restoreViewState: () => {},
           getPosition: () => ({ lineNumber: 1, column: 1 }),
           setPosition: () => {},
+          setScrollTop: () => {},
+          setScrollLeft: () => {},
           revealPositionInCenter: () => {},
           focus: () => {},
           getSelection: () => null,
@@ -98,6 +124,11 @@ vi.mock('monaco-editor/esm/vs/editor/editor.api', () => {
         }
       }
     }
+  }
+
+  return {
+    loadMonaco: vi.fn(async () => fakeMonaco),
+    ensureXmlLanguage: vi.fn(async () => undefined)
   }
 })
 

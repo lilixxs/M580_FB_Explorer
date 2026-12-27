@@ -82,7 +82,8 @@ const mockHarness = vi.hoisted(() => ({
   createEditorCalls: 0,
   completionRegisterCalls: 0,
   formattingRegisterCalls: 0,
-  registeredLanguages: new Set<string>(['xml']),
+  ensureXmlLanguageCalls: 0,
+  registeredLanguages: new Set<string>(),
   reset() {
     this.failLoad = false
     this.modelCounter = 0
@@ -91,16 +92,12 @@ const mockHarness = vi.hoisted(() => ({
     this.createEditorCalls = 0
     this.completionRegisterCalls = 0
     this.formattingRegisterCalls = 0
-    this.registeredLanguages = new Set<string>(['xml'])
+    this.ensureXmlLanguageCalls = 0
+    this.registeredLanguages = new Set<string>()
   }
 }))
 
-vi.mock('monaco-editor/esm/vs/editor/editor.worker?worker', () => ({
-  default: class FakeWorker {}
-}))
-vi.mock('monaco-editor/esm/vs/editor/editor.all', () => ({}))
-vi.mock('monaco-editor/esm/vs/basic-languages/xml/xml.contribution', () => ({}))
-vi.mock('monaco-editor/esm/vs/editor/editor.api', () => {
+vi.mock('../src/core/monacoRuntime', () => {
   function makeModel(initialValue: string, initialLanguage: string): MockModel {
     const model: MockModel = {
       id: ++mockHarness.modelCounter,
@@ -138,7 +135,7 @@ vi.mock('monaco-editor/esm/vs/editor/editor.api', () => {
     return model
   }
 
-  return {
+  const fakeMonaco = {
     KeyMod: { CtrlCmd: 2048 },
     KeyCode: { KeyS: 49 },
     Range: class FakeRange {
@@ -269,6 +266,14 @@ vi.mock('monaco-editor/esm/vs/editor/editor.api', () => {
       })
     }
   }
+
+  return {
+    loadMonaco: vi.fn(async () => fakeMonaco),
+    ensureXmlLanguage: vi.fn(async () => {
+      mockHarness.ensureXmlLanguageCalls += 1
+      mockHarness.registeredLanguages.add('xml')
+    })
+  }
 })
 
 import CodeEditor from '../src/components/CodeEditor.vue'
@@ -353,18 +358,21 @@ describe('CodeEditor single Monaco instance with multi-ITextModel & sync guard',
 
     expect(mockHarness.createEditorCalls).toBe(1)
     expect(mockHarness.createdModels).toHaveLength(2)
+    expect(mockHarness.ensureXmlLanguageCalls).toBe(0)
     expect(editor.model).toBe(mockHarness.createdModels[1])
     expect(editor.readOnly).toBe(false)
     expect(editor.decorationsClearCount).toBeGreaterThanOrEqual(1)
     expect(editor.position).toEqual({ lineNumber: 1, column: 1 })
     expect(editor.scrollTop).toBe(0)
 
-    // Switch to XML section: readOnly becomes true and language is xml.
+    // Switch to XML section: readOnly becomes true, language is xml, and XML tokenizer loads lazily.
     selectSection(secXml.id)
     await nextTick()
+    await Promise.resolve()
 
     expect(mockHarness.createEditorCalls).toBe(1)
     expect(mockHarness.createdModels).toHaveLength(3)
+    expect(mockHarness.ensureXmlLanguageCalls).toBe(1)
     expect(editor.model?.getLanguageId()).toBe('xml')
     expect(editor.readOnly).toBe(true)
 
