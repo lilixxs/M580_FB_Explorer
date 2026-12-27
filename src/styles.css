@@ -527,11 +527,6 @@ button:focus-visible, [role='button']:focus-visible { outline: 2px solid var(--m
 .t-drawer__body { overflow-wrap: anywhere; }
 .markdown table { display: block; overflow-x: auto; }
 
-.var-main {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
 .var-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -765,105 +760,6 @@ mark {
   outline: 1px solid var(--m580-accent);
 }
 
-/* ---------- Bottom panel ---------- */
-
-.tabs {
-  display: flex;
-  align-items: stretch;
-  border-bottom: 1px solid var(--m580-border);
-  background: var(--m580-surface-2);
-  flex: 0 0 auto;
-}
-
-.tab {
-  padding: 6px 12px;
-  border: none;
-  border-right: 1px solid var(--m580-border);
-  background: transparent;
-  cursor: pointer;
-  color: var(--m580-text-muted);
-  font-size: 12px;
-}
-
-.tab:hover {
-  color: var(--m580-text);
-  background: var(--m580-surface-3);
-}
-
-.tab--active {
-  color: var(--m580-accent-strong);
-  background: var(--m580-surface);
-  box-shadow: inset 0 -2px 0 var(--m580-accent);
-}
-
-.tab-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-  padding: 10px 12px;
-  background: var(--m580-surface);
-}
-
-.tab-body--flush {
-  padding: 0;
-}
-
-.source-preview {
-  margin: 0;
-  padding: 8px 10px;
-  white-space: pre;
-  overflow: auto;
-  background: var(--m580-code-bg);
-  border: 1px solid var(--m580-border);
-  font-size: 12px;
-  line-height: 1.55;
-  min-height: 100%;
-}
-
-.kv-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-
-.kv-table th,
-.kv-table td {
-  border: 1px solid var(--m580-border);
-  padding: 4px 8px;
-  text-align: left;
-  vertical-align: top;
-}
-
-.kv-table th {
-  background: var(--m580-surface-2);
-  color: var(--m580-text-muted);
-  font-weight: 600;
-  width: 96px;
-}
-
-.stat-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.stat-card {
-  border: 1px solid var(--m580-border);
-  background: var(--m580-surface-2);
-  padding: 8px;
-}
-
-.stat-card .label {
-  color: var(--m580-text-muted);
-  font-size: 11px;
-}
-
-.stat-card .value {
-  font-size: 16px;
-  font-weight: 700;
-}
-
 /* ---------- Markdown help ---------- */
 
 .markdown {
@@ -925,35 +821,6 @@ mark {
 }
 
 /* ---------- Modal ---------- */
-
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(31, 30, 29, 0.35);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-}
-
-.modal {
-  width: min(560px, 92vw);
-  max-height: 88vh;
-  overflow: auto;
-  background: var(--m580-surface);
-  border: 1px solid var(--m580-border-strong);
-  box-shadow: none;
-}
-
-.modal-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--m580-border);
-  background: var(--m580-surface-2);
-  font-weight: 700;
-}
 
 .modal-body {
   position: relative;

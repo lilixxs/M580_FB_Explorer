@@ -13,6 +13,7 @@ import type {
   CallRef,
   CallKind,
   ParsedDocument,
+  ProgramSection,
   ReferenceView,
   VariableCategory,
   VariableDef,
@@ -23,12 +24,24 @@ import type { StSearchOptions } from './core/st'
 let jumpNonce = 0
 let variableCounter = 0
 
-export function setStatus(text: string, type: StatusType = 'info'): void {
-  state.status = { text, type, at: Date.now() }
+/**
+ * ST section IDs whose in-memory source changed since the last call/reference analysis.
+ *
+ * Kept separate from `state.dirtySections`: refreshing analysis caches clears an entry here so
+ * repeated clicks reuse the cache, while `state.dirtySections` keeps tracking unsaved XML writes.
+ */
+const staleAnalysisSections = new Set<string>()
+
+function markSectionAnalysisStale(sectionId: string): void {
+  staleAnalysisSections.add(sectionId)
 }
 
-export function clearStatus(): void {
-  state.status = null
+export function isSectionAnalysisStale(sectionId: string): boolean {
+  return staleAnalysisSections.has(sectionId)
+}
+
+export function setStatus(text: string, type: StatusType = 'info'): void {
+  state.status = { text, type, at: Date.now() }
 }
 
 /**
@@ -46,6 +59,7 @@ function markSectionDirty(sectionId: string): void {
 function clearDirtyState(): void {
   state.dirtySections = {}
   state.dirty = false
+  staleAnalysisSections.clear()
 }
 
 export function loadExchangeXml(xml: string, fileName: string): boolean {
@@ -215,6 +229,7 @@ export function setActiveSource(source: string): void {
   if (!section || section.language !== 'ST') return
   section.stSource = source
   markSectionDirty(section.id)
+  markSectionAnalysisStale(section.id)
 }
 
 export function toggleCategory(category: VariableCategory): void {
@@ -279,6 +294,7 @@ export function formatActiveSection(): boolean {
   const formatted = formatSt(section.stSource)
   section.stSource = formatted
   markSectionDirty(section.id)
+  markSectionAnalysisStale(section.id)
   setStatus(t('app.actions.formatted'), 'info')
   return true
 }
@@ -300,6 +316,7 @@ export function replaceInActiveSection(
   }
   section.stSource = result.text
   markSectionDirty(section.id)
+  markSectionAnalysisStale(section.id)
   setStatus(t('app.actions.replaced', { count: result.count }), 'info')
   return result.count
 }
@@ -404,28 +421,74 @@ export function moveVariable(id: string, delta: number): void {
   state.dirty = true
 }
 
-function resolveCallTarget(name: string): { kind: CallKind; targetId: string; targetName: string } {
-  if (!state.doc) return { kind: 'unknown', targetId: '', targetName: name }
-  const variable = state.doc.variables.find((item) => item.name.toUpperCase() === name.toUpperCase())
+function resolveCallTarget(
+  name: string,
+  variableByName: ReadonlyMap<string, VariableDef>,
+  sectionByName: ReadonlyMap<string, ProgramSection>
+): { kind: CallKind; targetId: string; targetName: string } {
+  const upper = name.toUpperCase()
+  const variable = variableByName.get(upper)
   if (variable) return { kind: 'variable', targetId: variable.id, targetName: variable.name }
-  const section = state.doc.sections.find((item) => item.name.toUpperCase() === name.toUpperCase())
+  const section = sectionByName.get(upper)
   if (section) return { kind: 'section', targetId: section.id, targetName: section.name }
-  if (isBuiltinFunction(name)) return { kind: 'builtin', targetId: '', targetName: name.toUpperCase() }
+  if (isBuiltinFunction(upper)) return { kind: 'builtin', targetId: '', targetName: upper }
   return { kind: 'unknown', targetId: '', targetName: name }
 }
 
-export function refreshCalls(): void {
-  if (!state.doc) {
-    state.calls = []
-    state.variableReferences = []
-    return
+function buildSectionCalls(section: ProgramSection): CallRef[] {
+  if (section.language !== 'ST') return []
+  const lines = section.stSource.split(/\r\n|\r|\n/)
+  const rawCalls = extractRawCalls(section.stSource)
+  return rawCalls.map((raw, index) => {
+    const target = raw.owner ? resolveCallTarget(raw.owner) : resolveCallTarget(raw.name)
+    const displayName = raw.owner ? `${raw.owner}.${raw.name}` : raw.name
+    let kind: CallKind = target.kind
+    if (raw.owner && target.kind !== 'variable') kind = 'unknown'
+    return {
+      id: `${section.id}-call-${index + 1}`,
+      sectionId: section.id,
+      sectionName: section.name,
+      name: raw.name,
+      owner: raw.owner,
+      displayName,
+      line: raw.line,
+      column: raw.column,
+      snippet: lines[raw.line - 1]?.trim() ?? '',
+      kind,
+      targetName: target.targetName,
+      targetId: target.targetId
+    }
+  })
+}
+
+function buildVariableLookup(doc: ParsedDocument): {
+  byName: Map<string, VariableDef>
+  names: Set<string>
+} {
+  const byName = new Map<string, VariableDef>()
+  for (const variable of doc.variables) {
+    const key = variable.name.trim().toUpperCase()
+    if (key) byName.set(key, variable)
+  }
+  const variableByName = new Map<string, VariableDef>()
+  for (const variable of state.doc.variables) {
+    const key = variable.name.toUpperCase()
+    if (!variableByName.has(key)) variableByName.set(key, variable)
+  }
+  const sectionByName = new Map<string, ProgramSection>()
+  for (const section of state.doc.sections) {
+    const key = section.name.toUpperCase()
+    if (!sectionByName.has(key)) sectionByName.set(key, section)
   }
   const calls: CallRef[] = []
   for (const section of state.doc.sections) {
     if (section.language !== 'ST') continue
+    const lines = section.stSource.split(/\r\n|\r|\n/)
     const rawCalls = extractRawCalls(section.stSource)
     rawCalls.forEach((raw, index) => {
-      const target = raw.owner ? resolveCallTarget(raw.owner) : resolveCallTarget(raw.name)
+      const target = raw.owner
+        ? resolveCallTarget(raw.owner, variableByName, sectionByName)
+        : resolveCallTarget(raw.name, variableByName, sectionByName)
       const displayName = raw.owner ? `${raw.owner}.${raw.name}` : raw.name
       let kind: CallKind = target.kind
       if (raw.owner && target.kind !== 'variable') kind = 'unknown'
@@ -438,57 +501,101 @@ export function refreshCalls(): void {
         displayName,
         line: raw.line,
         column: raw.column,
-        snippet: section.stSource.split(/\r\n|\r|\n/)[raw.line - 1]?.trim() ?? '',
+        snippet: lines[raw.line - 1]?.trim() ?? '',
         kind,
         targetName: target.targetName,
         targetId: target.targetId
       })
     })
+  })
+  return references
+}
+
+function replaceSectionSlice(
+  existing: CallRef[],
+  sections: ProgramSection[],
+  replacements: Map<string, CallRef[]>
+): CallRef[] {
+  const bySection = new Map<string, CallRef[]>()
+  for (const item of existing) {
+    if (replacements.has(item.sectionId)) continue
+    let bucket = bySection.get(item.sectionId)
+    if (!bucket) {
+      bucket = []
+      bySection.set(item.sectionId, bucket)
+    }
+    bucket.push(item)
   }
-  state.calls = calls
-  state.variableReferences = buildVariableReferences()
+  const merged: CallRef[] = []
+  for (const section of sections) {
+    if (section.language !== 'ST') continue
+    const slice = replacements.get(section.id) ?? bySection.get(section.id)
+    if (slice && slice.length > 0) merged.push(...slice)
+  }
+  return merged
+}
+
+function refreshSelectedSections(sectionIds: string[]): boolean {
+  const doc = state.doc
+  if (!doc || sectionIds.length === 0) return false
+  const targetIds = new Set(sectionIds)
+  const { byName, names } = buildVariableLookup(doc)
+  const nextCalls = new Map<string, CallRef[]>()
+  const nextReferences = new Map<string, CallRef[]>()
+  let updated = false
+
+  for (const section of doc.sections) {
+    if (!targetIds.has(section.id)) continue
+    staleAnalysisSections.delete(section.id)
+    if (section.language !== 'ST') continue
+    nextCalls.set(section.id, buildSectionCalls(section))
+    nextReferences.set(section.id, buildSectionVariableReferences(section, byName, names))
+    updated = true
+  }
+
+  for (const id of targetIds) staleAnalysisSections.delete(id)
+  if (!updated) return false
+
+  state.calls = replaceSectionSlice(state.calls, doc.sections, nextCalls)
+  state.variableReferences = replaceSectionSlice(state.variableReferences, doc.sections, nextReferences)
+  return true
 }
 
 /**
- * Plain uses of every declared variable across the ST sections.
+ * Incrementally refresh calls and variable references for a single stale ST section.
  *
- * Kept out of `state.calls` on purpose: the MCP `state.calls` payload must stay a call list.
+ * Only clears the section's analysis-stale flag; `state.dirtySections` stays untouched so unsaved
+ * XML export/save badges remain accurate.
  */
-function buildVariableReferences(): CallRef[] {
+export function refreshSectionAnalysis(sectionId: string): boolean {
+  if (!state.doc || !staleAnalysisSections.has(sectionId)) return false
+  return refreshSelectedSections([sectionId])
+}
+
+/** Incrementally refresh only ST sections marked as analysis-stale. */
+export function refreshStaleSections(): boolean {
+  if (!state.doc || staleAnalysisSections.size === 0) return false
+  return refreshSelectedSections(Array.from(staleAnalysisSections))
+}
+
+export function refreshCalls(): void {
+  staleAnalysisSections.clear()
   const doc = state.doc
-  if (!doc) return []
-  const byName = new Map<string, VariableDef>()
-  for (const variable of doc.variables) {
-    const key = variable.name.trim().toUpperCase()
-    if (key) byName.set(key, variable)
+  if (!doc) {
+    state.calls = []
+    state.variableReferences = []
+    return
   }
-  const names = new Set(byName.keys())
+  const calls: CallRef[] = []
   const references: CallRef[] = []
+  const { byName, names } = buildVariableLookup(doc)
   for (const section of doc.sections) {
     if (section.language !== 'ST') continue
-    const lines = section.stSource.split(/\r\n|\r|\n/)
-    extractVariableReferences(section.stSource, names).forEach((extracted, index) => {
-      const variable = byName.get(extracted.name.toUpperCase())
-      if (!variable) return
-      references.push({
-        id: `${section.id}-ref-${index + 1}`,
-        sectionId: section.id,
-        sectionName: section.name,
-        name: extracted.name,
-        owner: '',
-        displayName: extracted.name,
-        line: extracted.line,
-        column: extracted.column,
-        kind: 'variable',
-        targetName: variable.name,
-        targetId: variable.id,
-        snippet: lines[extracted.line - 1]?.trim() ?? '',
-        reference: true,
-        access: extracted.access
-      })
-    })
+    calls.push(...buildSectionCalls(section))
+    references.push(...buildSectionVariableReferences(section, byName, names))
   }
-  return references
+  state.calls = calls
+  state.variableReferences = references
 }
 
 export function requestJump(line: number, column = 1, sectionId = ''): void {
@@ -545,14 +652,14 @@ export function revealVariable(variableId: string): void {
  * Link the variable under the editor caret without touching the caret or the jump request.
  *
  * Called from a mouse click on a variable token: no `requestJump` and no editor API, so the caret
- * never moves and no watch loop can start. It does refresh the call/reference lists first, because
- * the click may follow an unsaved edit, then selects the variable with focus so the variables
- * panel expands, clears its filter and scrolls the row into view.
+ * never moves and no watch loop can start. When any ST section has unsynced source edits, only
+ * those stale sections are refreshed incrementally before selecting the variable with focus so the
+ * variables panel expands, clears its filter and scrolls the row into view.
  */
 export function linkEditorVariable(variableId: string): void {
   if (!variableId) return
-  // Unsaved edits must be visible in the reference list before the view is switched.
-  refreshCalls()
+  // Refresh only ST sections with unsynced source edits so new references are visible.
+  refreshStaleSections()
   const alreadyFocused = state.selectedVariableId === variableId && state.referenceView === 'references'
   selectVariable(variableId, true)
   state.referenceView = 'references'

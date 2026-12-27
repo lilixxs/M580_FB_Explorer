@@ -191,9 +191,21 @@ describe('catalogue helpers', () => {
 
   it('finds entries by name case-insensitively', () => {
     expect(findLibraryEntry('read_var')?.label).toBe('READ_VAR')
+    expect(findLibraryEntry('  ReAd_VaR  ')?.label).toBe('READ_VAR')
     expect(findLibraryEntry('  ton ')?.kind).toBe('efb')
     expect(findLibraryEntry('MISSING')).toBeNull()
     expect(findLibraryEntry('')).toBeNull()
+    expect(findLibraryEntry('   \t  ')).toBeNull()
+  })
+
+  it('falls back to linear lookup when given a custom entries array', () => {
+    const customEntries = [
+      { label: 'Custom_Fn', kind: 'function' as const, detail: 'first', insertText: 'Custom_Fn()', library: '自定义库' },
+      { label: 'CUSTOM_FN', kind: 'ef' as const, detail: 'second', insertText: 'CUSTOM_FN()', library: '自定义库' }
+    ]
+    expect(findLibraryEntry('  custom_fn ', customEntries)).toBe(customEntries[0])
+    expect(findLibraryEntry('TON', customEntries)).toBeNull()
+    expect(findLibraryEntry('   ', customEntries)).toBeNull()
   })
 
   it('maps ef and function to the function category and efb to its own', () => {

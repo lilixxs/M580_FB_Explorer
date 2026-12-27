@@ -254,6 +254,10 @@ for (const [path, raw] of Object.entries(bundledManifests).sort(([a], [b]) => a.
 
 export const ALL_LIBRARY_ENTRIES: LibraryFunctionEntry[] = mergeLibraries(FUNCTION_LIBRARIES)
 
+const ALL_LIBRARY_ENTRY_BY_NAME: ReadonlyMap<string, LibraryFunctionEntry> = new Map(
+  ALL_LIBRARY_ENTRIES.map((entry) => [entry.label.toUpperCase(), entry])
+)
+
 /** Case-insensitive lookup by function or FB type name. */
 export function findLibraryEntry(
   name: string,
@@ -261,6 +265,9 @@ export function findLibraryEntry(
 ): LibraryFunctionEntry | null {
   const key = name.trim().toUpperCase()
   if (!key) return null
+  if (entries === ALL_LIBRARY_ENTRIES) {
+    return ALL_LIBRARY_ENTRY_BY_NAME.get(key) ?? null
+  }
   return entries.find((entry) => entry.label.toUpperCase() === key) ?? null
 }
 

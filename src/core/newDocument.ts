@@ -12,17 +12,17 @@
 
 import { NAME_RE, type ParsedDocument } from '../types'
 import { t } from '../i18n'
-import { timestampParts } from './exportXdb'
 import { parseExchange } from './parseExchange'
-import { createXmlDocument, serializeDocument } from './xml'
+import { serializeDocument } from './xml'
+import {
+  DEFAULT_FB_VERSION,
+  DEFAULT_FILE_VERSION,
+  DEFAULT_PROJECT_NAME,
+  createEmptyStProgram,
+  createXdbSkeleton
+} from './xdbXmlBuilder'
 
-/** Project and version values used by `buildXdb` when the document carries none. */
-export const DEFAULT_PROJECT_NAME = 'M580_FB_Explorer'
-export const DEFAULT_FILE_VERSION = '0.0.1'
-export const DEFAULT_FB_VERSION = '1.30'
-
-/** `content` attribute of a .xdb file header; see `docs/requirements.md` section 4. */
-const XDB_FILE_CONTENT = '功能块源文件'
+export { DEFAULT_FB_VERSION, DEFAULT_FILE_VERSION, DEFAULT_PROJECT_NAME }
 
 export interface NewBlockOptions {
   /** Function block type name; must satisfy `validateBlockName`. */
@@ -32,19 +32,6 @@ export interface NewBlockOptions {
   projectName?: string
   fileVersion?: string
   now?: Date
-}
-
-function createElement(
-  doc: Document,
-  tag: string,
-  attributes: Record<string, string | undefined> = {}
-): Element {
-  const element = doc.createElement(tag)
-  for (const [name, value] of Object.entries(attributes)) {
-    if (value === undefined) continue
-    element.setAttribute(name, value)
-  }
-  return element
 }
 
 /**
@@ -68,53 +55,16 @@ export function validateBlockName(name: string): string | null {
 /** Serialize an empty .xdb: no variables and one empty ST program section. */
 export function buildEmptyXdbXml(options: NewBlockOptions): string {
   const name = options.fbName.trim()
-  const now = options.now ?? new Date()
-  const { dateTime, dt } = timestampParts(now)
-  const doc = createXmlDocument()
-
-  const root = doc.createElement('FBExchangeFile')
-  doc.appendChild(root)
-
-  root.appendChild(
-    createElement(doc, 'fileHeader', {
-      company: 'Schneider Automation',
-      product: 'Unity Pro XL V13.1 - 180823C',
-      dateTime: `date_and_time#${dateTime}`,
-      content: XDB_FILE_CONTENT,
-      DTDVersion: '41'
-    })
-  )
-  root.appendChild(
-    createElement(doc, 'contentHeader', {
-      name: options.projectName ?? DEFAULT_PROJECT_NAME,
-      version: options.fileVersion ?? DEFAULT_FILE_VERSION,
-      dateTime: `date_and_time#${dateTime}`
-    })
-  )
-
-  const fbSource = createElement(doc, 'FBSource', {
-    nameOfFBType: name,
-    version: DEFAULT_FB_VERSION,
-    dateTime: dt
+  const { doc, fbSource } = createXdbSkeleton({
+    fbName: name,
+    comment: options.comment,
+    projectName: options.projectName,
+    fileVersion: options.fileVersion,
+    now: options.now
   })
-  root.appendChild(fbSource)
-
-  const comment = (options.comment ?? '').trim()
-  if (comment) {
-    const commentElement = doc.createElement('comment')
-    commentElement.textContent = comment
-    fbSource.appendChild(commentElement)
-  }
-  fbSource.appendChild(createElement(doc, 'attribute', { name: 'TypePassword', value: '' }))
-  fbSource.appendChild(createElement(doc, 'attribute', { name: 'TypeProtectionLevel', value: '2#0000_0000' }))
-  fbSource.appendChild(createElement(doc, 'attribute', { name: 'IsTypePasswordCrypted', value: 'FALSE' }))
 
   // One empty ST program section; the parser normalizes the placeholder newline away.
-  const program = createElement(doc, 'FBProgram', { name })
-  const stSource = doc.createElement('STSource')
-  stSource.textContent = '\n'
-  program.appendChild(stSource)
-  fbSource.appendChild(program)
+  fbSource.appendChild(createEmptyStProgram(doc, name))
 
   return serializeDocument(doc, { declaration: true })
 }

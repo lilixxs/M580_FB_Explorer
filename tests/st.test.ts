@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildLineStarts,
   buildSnippet,
   extractRawCalls,
   formatSt,
   isBuiltinFunction,
   maskCommentsAndStrings,
+  positionAt,
+  positionAtWithLineStarts,
   replaceAllSource,
   searchSource,
   ST_FUNCTION_COMPLETIONS,
@@ -309,5 +312,58 @@ describe('buildSnippet', () => {
 
     expect(buildSnippet('FOR', '').text).toContain('FOR iIndex := 0 TO 9 DO')
     expect(buildSnippet('WHILE', '').text).toContain('WHILE xCondition DO')
+  })
+})
+
+describe('buildLineStarts and positionAtWithLineStarts', () => {
+  it('matches positionAt across every offset for LF, CRLF, lone CR, mixed breaks, empty and trailing breaks', () => {
+    const samples = [
+      '',
+      '\n',
+      '\r\n',
+      '\r',
+      'a := 1;\nb := 2;\nc := 3;',
+      'a := 1;\r\nb := 2;\r\nc := 3;\r\n',
+      'a := 1;\rb := 2;\rc := 3;\r',
+      'line1\nline2\r\nline3\rline4\r\r\n\nend'
+    ]
+
+    for (const source of samples) {
+      const lineStarts = buildLineStarts(source)
+      for (let offset = -3; offset <= source.length + 3; offset += 1) {
+        expect(positionAtWithLineStarts(lineStarts, offset)).toEqual(positionAt(source, offset))
+      }
+    }
+  })
+
+  it('keeps the LF inside a CRLF pair on the current line and starts the next line after it', () => {
+    const source = 'ab\r\ncd\re'
+    const lineStarts = buildLineStarts(source)
+    expect(lineStarts).toEqual([0, 4, 7])
+    // Index 2 is '\r', index 3 is '\n' (still line 1), index 4 is 'c' (line 2 col 1).
+    expect(positionAtWithLineStarts(lineStarts, 2)).toEqual({ line: 1, column: 3 })
+    expect(positionAtWithLineStarts(lineStarts, 3)).toEqual({ line: 1, column: 4 })
+    expect(positionAtWithLineStarts(lineStarts, 4)).toEqual({ line: 2, column: 1 })
+    // Index 6 is lone '\r' (still line 2), index 7 is 'e' (line 3 col 1).
+    expect(positionAtWithLineStarts(lineStarts, 6)).toEqual({ line: 2, column: 3 })
+    expect(positionAtWithLineStarts(lineStarts, 7)).toEqual({ line: 3, column: 1 })
+  })
+
+  it('handles empty source, empty lineStarts, and out-of-bounds offsets', () => {
+    expect(buildLineStarts('')).toEqual([0])
+    expect(positionAtWithLineStarts([0], 0)).toEqual({ line: 1, column: 1 })
+    expect(positionAtWithLineStarts([0], -2)).toEqual({ line: 1, column: -1 })
+    expect(positionAtWithLineStarts([0], 5)).toEqual({ line: 1, column: 6 })
+    expect(positionAtWithLineStarts([], 3)).toEqual({ line: 1, column: 4 })
+  })
+
+  it('keeps extractRawCalls and searchSource positions accurate with mixed line breaks', () => {
+    const source = 'a := f1(1);\r\nb := f2(2);\rc := f3(3);\n'
+    const calls = extractRawCalls(source)
+    expect(calls.map((c) => `${c.name}@${c.line}:${c.column}`)).toEqual(['f1@1:6', 'f2@2:6', 'f3@3:6'])
+
+    const found = searchSource(source, 'f3')
+    expect(found.matches).toHaveLength(1)
+    expect(found.matches[0]).toMatchObject({ line: 3, column: 6 })
   })
 })

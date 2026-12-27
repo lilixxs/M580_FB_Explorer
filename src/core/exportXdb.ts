@@ -2,7 +2,10 @@ import { t } from '../i18n'
 import type { ExportResult, ParsedDocument, ProgramSection, VariableCategory, VariableDef } from '../types'
 import { stripVarBlocks } from './st'
 import { dedupe, isWideType, parseAddress, validateForExport } from './validation'
-import { createXmlDocument, parseXml, serializeDocument } from './xml'
+import { parseXml, serializeDocument } from './xml'
+import { createElement, createEmptyStProgram, createXdbSkeleton, timestampParts } from './xdbXmlBuilder'
+
+export { timestampParts }
 
 export class ExportValidationError extends Error {
   readonly errors: string[]
@@ -22,14 +25,6 @@ const CATEGORY_CONTAINERS: Partial<Record<VariableCategory, string>> = {
   IN_OUT: 'inOutParameters',
   PUBLIC: 'publicLocalVariables',
   PRIVATE: 'privateLocalVariables'
-}
-
-export function timestampParts(date: Date): { dateTime: string; dt: string } {
-  const pad = (value: number) => String(value).padStart(2, '0')
-  const dateTime = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(
-    date.getHours()
-  )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
-  return { dateTime, dt: `dt#${dateTime}` }
 }
 
 export function sanitizeIdentifier(value: string, fallback = 'Exported_FB'): string {
@@ -55,15 +50,6 @@ function alignAddress(variable: VariableDef, warnings: string[]): string {
   return aligned
 }
 
-function createElement(doc: Document, tag: string, attributes: Record<string, string | undefined> = {}): Element {
-  const element = doc.createElement(tag)
-  for (const [name, value] of Object.entries(attributes)) {
-    if (value === undefined) continue
-    element.setAttribute(name, value)
-  }
-  return element
-}
-
 export interface ExportOptions {
   now?: Date
   projectName?: string
@@ -77,46 +63,15 @@ export function buildXdb(document_: ParsedDocument, options: ExportOptions = {})
   }
 
   const warnings = [...report.warnings]
-  const now = options.now ?? new Date()
-  const { dateTime, dt } = timestampParts(now)
-  const doc = createXmlDocument()
-
-  const root = doc.createElement('FBExchangeFile')
-  doc.appendChild(root)
-
-  root.appendChild(
-    createElement(doc, 'fileHeader', {
-      company: 'Schneider Automation',
-      product: 'Unity Pro XL V13.1 - 180823C',
-      dateTime: `date_and_time#${dateTime}`,
-      content: '功能块源文件',
-      DTDVersion: '41'
-    })
-  )
-  root.appendChild(
-    createElement(doc, 'contentHeader', {
-      name: options.projectName ?? document_.projectName ?? 'M580_FB_Explorer',
-      version: options.fileVersion ?? document_.fileVersion ?? '0.0.1',
-      dateTime: `date_and_time#${dateTime}`
-    })
-  )
-
   const fbName = sanitizeIdentifier(document_.fbName || document_.sections[0]?.name || 'Exported_FB')
-  const fbSource = createElement(doc, 'FBSource', {
-    nameOfFBType: fbName,
-    version: document_.fbVersion || '1.30',
-    dateTime: dt
+  const { doc, fbSource } = createXdbSkeleton({
+    fbName,
+    comment: document_.comment,
+    projectName: options.projectName ?? document_.projectName,
+    fileVersion: options.fileVersion ?? document_.fileVersion,
+    fbVersion: document_.fbVersion,
+    now: options.now
   })
-  root.appendChild(fbSource)
-
-  if (document_.comment.trim()) {
-    const comment = doc.createElement('comment')
-    comment.textContent = document_.comment.trim()
-    fbSource.appendChild(comment)
-  }
-  fbSource.appendChild(createElement(doc, 'attribute', { name: 'TypePassword', value: '' }))
-  fbSource.appendChild(createElement(doc, 'attribute', { name: 'TypeProtectionLevel', value: '2#0000_0000' }))
-  fbSource.appendChild(createElement(doc, 'attribute', { name: 'IsTypePasswordCrypted', value: 'FALSE' }))
 
   const effectiveVariables: VariableDef[] = document_.variables.map((variable) => {
     if (variable.category === 'GLOBAL') {
@@ -148,11 +103,7 @@ export function buildXdb(document_: ParsedDocument, options: ExportOptions = {})
 
   if (document_.sections.length === 0) {
     warnings.push(t('core.exportXdb.emptyBody'))
-    const program = createElement(doc, 'FBProgram', { name: fbName })
-    const stSource = doc.createElement('STSource')
-    stSource.textContent = '\n'
-    program.appendChild(stSource)
-    fbSource.appendChild(program)
+    fbSource.appendChild(createEmptyStProgram(doc, fbName))
   }
 
   const xml = serializeDocument(doc, { declaration: true })

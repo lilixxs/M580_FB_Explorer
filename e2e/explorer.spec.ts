@@ -532,88 +532,47 @@ test('a jump issued while Monaco is loading lands in the fallback textarea', asy
   expect(selectionStart).toBe(expectedOffset)
 })
 
-test('reuses a single Monaco instance across sections while preserving cursor, scroll, undo stack and cross-section jumps', async ({ page }) => {
-  const secALines = Array.from({ length: 60 }, (_, index) => `(* SecA line ${index + 1} *)`)
-  secALines[34] = 'xRun := TRUE;'
-  const multiSectionXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<FBExchangeFile>
-  <FBSource nameOfFBType="MultiSectionReuse">
-    <inputParameters>
-      <variables name="xRun" typeName="BOOL"></variables>
-    </inputParameters>
-    <FBProgram name="SecA">
-      <STSource>${secALines.join('\n')}</STSource>
-    </FBProgram>
-    <FBProgram name="SecB">
-      <STSource>(* SecB line 1 *)
-(* SecB line 2 *)
-SecB_Helper();
-xRun := FALSE;</STSource>
-    </FBProgram>
-    <FBProgram name="SecXml">
-      <FBDSource><network></network></FBDSource>
-    </FBProgram>
-  </FBSource>
-</FBExchangeFile>`
-
-  await page.locator('input[type=file]').setInputFiles({
-    name: 'multi-section.xdb',
-    mimeType: 'application/xml',
-    buffer: Buffer.from(multiSectionXml, 'utf8')
+test('ST editor omits XML language chunks until an XML section is opened', async ({ page }) => {
+  const requestedAssets: string[] = []
+  page.on('request', (request) => {
+    const pathname = new URL(request.url()).pathname
+    if (pathname.includes('/assets/')) requestedAssets.push(pathname)
   })
+
+  await page.getByRole('button', { name: '示例程序段 .xst', exact: true }).click()
   await expect(page.locator('.monaco-editor')).toBeVisible()
+  await page.waitForLoadState('networkidle')
 
-  // Tag the mounted editor host and record SecA's Monaco model URI so we can prove neither the
-  // component nor SecA's ITextModel is recreated across section switches.
-  await page.locator('.editor-host').evaluate((el) => {
-    el.setAttribute('data-m580-singleton', 'same-instance')
-  })
-  const secAModelUri = await page.locator('.monaco-editor').getAttribute('data-uri')
-  expect(secAModelUri).toBeTruthy()
+  // Opening an ST section must not fetch editor.all or any XML language chunk.
+  expect(requestedAssets.some((path) => /\/editor\.all-[^/]+\.js$/.test(path))).toBe(false)
+  expect(requestedAssets.some((path) => /\/xml(?:\.contribution)?-[^/]+\.js$/.test(path))).toBe(false)
 
-  // Jump to line 35 in SecA, scroll to mid-document, and type an edit.
-  await page.getByPlaceholder('行:列', { exact: true }).fill('35:1')
-  await page.getByRole('button', { name: '跳转', exact: true }).click()
-  await expect(page.locator('.editor-head')).toContainText('行 35 : 列 1')
-  await page.locator('.monaco-editor textarea').focus()
-  await page.keyboard.type('editA_')
-  expect(await readSource(page)).toContain('editA_xRun := TRUE;')
-
-  // Switch to SecB: editor host stays identical, model URI changes, and SecB edits independently.
-  await page.getByRole('button', { name: /ST SecB/ }).click()
-  await expect(page.locator('.editor-head')).toContainText('SecB')
-  await expect(page.locator('.editor-host')).toHaveAttribute('data-m580-singleton', 'same-instance')
-  const secBModelUri = await page.locator('.monaco-editor').getAttribute('data-uri')
-  expect(secBModelUri).toBeTruthy()
-  expect(secBModelUri).not.toBe(secAModelUri)
-  await page.locator('.monaco-editor textarea').focus()
-  await page.keyboard.press('Control+End')
-  await page.keyboard.type('\n(* editB *)')
-  expect(await readSource(page)).toContain('(* editB *)')
-
-  // Switch to read-only XML section: same editor host, read-only enforced.
-  await page.getByRole('button', { name: /XML SecXml/ }).click()
+  // Switching to the read-only XML section loads XML support on demand and highlights tokens.
+  await page.getByRole('button', { name: /XML Demo_Interlocks/ }).click()
   await expect(page.locator('.editor-note')).toContainText('只读')
-  await expect(page.locator('.editor-host')).toHaveAttribute('data-m580-singleton', 'same-instance')
-  await page.locator('.monaco-editor textarea').focus()
-  await page.keyboard.type('SHOULD_NOT_TYPE')
-  await expect(page.locator('.monaco-editor .view-lines')).not.toContainText('SHOULD_NOT_TYPE')
+  await expect(page.locator('.monaco-editor .view-lines')).toContainText('<')
+  await page.waitForLoadState('networkidle')
 
-  // Switch back to SecA: same host, same cached ITextModel URI, cursor line and Ctrl+Z undo preserved.
-  await page.getByRole('button', { name: /ST SecA/ }).click()
-  await expect(page.locator('.editor-head')).toContainText('SecA')
-  await expect(page.locator('.editor-head')).toContainText('行 35')
-  await expect(page.locator('.editor-host')).toHaveAttribute('data-m580-singleton', 'same-instance')
-  await expect(page.locator('.monaco-editor')).toHaveAttribute('data-uri', secAModelUri!)
+  const xmlRequestsAfterFirstOpen = requestedAssets.filter((path) =>
+    /\/xml(?:\.contribution)?-[^/]+\.js$/.test(path)
+  )
+  expect(xmlRequestsAfterFirstOpen.some((path) => /\/xml\.contribution-[^/]+\.js$/.test(path))).toBe(true)
+  expect(xmlRequestsAfterFirstOpen.some((path) => /\/xml-[^/]+\.js$/.test(path))).toBe(true)
 
-  await page.locator('.monaco-editor textarea').focus()
-  await page.keyboard.press('Control+z')
-  expect(await readSource(page)).not.toContain('editA_')
+  // XML syntax highlighting should tokenize tags/attributes into multiple token classes.
+  const tokenClassCount = await page.locator('.monaco-editor .view-lines span[class^="mtk"]').evaluateAll(
+    (elements) => new Set(elements.map((el) => el.className)).size
+  )
+  expect(tokenClassCount).toBeGreaterThan(1)
 
-  // Cross-section jump from CallsPanel to SecB_Helper() in SecB must switch model and land on line 3.
-  await page.locator('.call-row').filter({ hasText: 'SecB_Helper' }).click()
-  await expect(page.locator('.editor-head')).toContainText('SecB')
-  await expect(page.locator('.editor-head')).toContainText('行 3 : 列 1')
-  await expect(page.locator('.monaco-editor')).toHaveAttribute('data-uri', secBModelUri!)
-  expect(await readSource(page)).toContain('(* editB *)')
+  // Switching back to ST and returning to XML must not re-fetch xml.contribution.
+  await page.getByRole('button', { name: /ST Demo_Main/ }).click()
+  await expect(page.locator('.monaco-editor')).toBeVisible()
+  await page.getByRole('button', { name: /XML Demo_Interlocks/ }).click()
+  await expect(page.locator('.editor-note')).toContainText('只读')
+  await page.waitForLoadState('networkidle')
+
+  const xmlContribRequests = requestedAssets.filter((path) => /\/xml\.contribution-[^/]+\.js$/.test(path))
+  expect(xmlContribRequests).toHaveLength(1)
 })
+

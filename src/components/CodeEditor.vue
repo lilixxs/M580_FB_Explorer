@@ -5,7 +5,9 @@ import { Button as TButton, Input as TInput } from 'tdesign-vue-next'
 import FunctionCallDialog from './FunctionCallDialog.vue'
 import {
   formatActiveSection,
+  isSectionAnalysisStale,
   linkEditorVariable,
+  refreshSectionAnalysis,
   saveActiveSection,
   setActiveSource,
   setStatus
@@ -20,8 +22,8 @@ import {
   ST_KEYWORDS
 } from '../core/st'
 import type { SnippetKind } from '../core/st'
-import { findVariableReferenceAt } from '../core/variableReferences'
 import type { CallInsertPayload } from '../core/functionLibrary'
+import { ensureXmlLanguage, loadMonaco } from '../core/monacoRuntime'
 import { locale, t } from '../i18n'
 import { state } from '../store'
 import type { ProgramSection } from '../types'
@@ -555,30 +557,11 @@ function createEditor(monaco: typeof Monaco): void {
   registerFormatting(monaco)
 }
 
-async function loadMonaco(): Promise<typeof Monaco> {
-  // The worker class must exist before the first editor is created, so it is imported and
-  // registered before the editor API module is evaluated.
-  const workerModule = await import('monaco-editor/esm/vs/editor/editor.worker?worker')
-  const EditorWorker = workerModule.default
-  ;(self as unknown as { MonacoEnvironment?: unknown }).MonacoEnvironment = {
-    getWorker: () => new EditorWorker()
-  }
-  const [monaco] = await Promise.all([
-    import('monaco-editor/esm/vs/editor/editor.api'),
-    // Side effect only. The API entry alone registers no editor contributions: without this
-    // module the context menu, the suggest widget, the find widget and
-    // `editor.action.formatDocument` are all absent.
-    // @ts-expect-error monaco-editor ships editor.api.d.ts but no declaration for this internal entry.
-    import('monaco-editor/esm/vs/editor/editor.all'),
-    import('monaco-editor/esm/vs/basic-languages/xml/xml.contribution')
-  ])
-  return monaco as unknown as typeof Monaco
-}
-
 onMounted(async () => {
   const generation = ++loadGeneration
   try {
     const monaco = await loadMonaco()
+    if (!isSt.value) await ensureXmlLanguage()
     if (unmounted || generation !== loadGeneration) return
     registerLanguage(monaco)
     await nextTick()
@@ -1074,9 +1057,11 @@ const declaredVariableNames = computed(() => {
 /**
  * Select the variable under a mouse click inside the editor.
  *
- * The lookup runs through `extractVariableReferences`, so members (`tonRun.Q`), comments, strings
- * and typed literals can never match. Nothing here moves the caret or requests a jump, so the
- * click cannot reposition the cursor and cannot start a watch loop.
+ * Filters against `declaredVariableNames` in O(1) first, incrementally refreshes only when the
+ * current ST section has unsynced edits, and queries the cached `state.variableReferences` so
+ * members (`tonRun.Q`), comments, strings, typed literals and named formal parameters never match.
+ * Nothing here moves the caret or requests a jump, so the click cannot reposition the cursor and
+ * cannot start a watch loop.
  */
 function linkVariableAt(position: Monaco.Position): void {
   if (isReadOnly.value) return
@@ -1084,18 +1069,18 @@ function linkVariableAt(position: Monaco.Position): void {
   if (!model) return
   const word = model.getWordAtPosition(position)
   if (!word) return
-  const reference = findVariableReferenceAt(
-    props.section.stSource,
-    declaredVariableNames.value,
-    position.lineNumber,
-    word.startColumn
+  if (!declaredVariableNames.value.has(word.word.toUpperCase())) return
+  if (isSectionAnalysisStale(props.section.id)) {
+    refreshSectionAnalysis(props.section.id)
+  }
+  const reference = state.variableReferences.find(
+    (item) =>
+      item.sectionId === props.section.id &&
+      item.line === position.lineNumber &&
+      item.column === word.startColumn
   )
-  if (!reference) return
-  const variable = (state.doc?.variables ?? []).find(
-    (item) => item.name.trim().toUpperCase() === reference.name.toUpperCase()
-  )
-  if (!variable) return
-  linkEditorVariable(variable.id)
+  if (!reference || !reference.targetId) return
+  linkEditorVariable(reference.targetId)
 }
 
 /* ---------- fallback textarea path ---------- */
