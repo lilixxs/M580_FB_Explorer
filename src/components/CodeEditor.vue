@@ -5,7 +5,9 @@ import { Button as TButton, Input as TInput } from 'tdesign-vue-next'
 import FunctionCallDialog from './FunctionCallDialog.vue'
 import {
   formatActiveSection,
+  isSectionAnalysisStale,
   linkEditorVariable,
+  refreshSectionAnalysis,
   saveActiveSection,
   setActiveSource,
   setStatus
@@ -20,7 +22,6 @@ import {
   ST_KEYWORDS
 } from '../core/st'
 import type { SnippetKind } from '../core/st'
-import { findVariableReferenceAt } from '../core/variableReferences'
 import type { CallInsertPayload } from '../core/functionLibrary'
 import { locale, t } from '../i18n'
 import { state } from '../store'
@@ -902,9 +903,11 @@ const declaredVariableNames = computed(() => {
 /**
  * Select the variable under a mouse click inside the editor.
  *
- * The lookup runs through `extractVariableReferences`, so members (`tonRun.Q`), comments, strings
- * and typed literals can never match. Nothing here moves the caret or requests a jump, so the
- * click cannot reposition the cursor and cannot start a watch loop.
+ * Filters against `declaredVariableNames` in O(1) first, incrementally refreshes only when the
+ * current ST section has unsynced edits, and queries the cached `state.variableReferences` so
+ * members (`tonRun.Q`), comments, strings, typed literals and named formal parameters never match.
+ * Nothing here moves the caret or requests a jump, so the click cannot reposition the cursor and
+ * cannot start a watch loop.
  */
 function linkVariableAt(position: Monaco.Position): void {
   if (isReadOnly.value) return
@@ -912,18 +915,18 @@ function linkVariableAt(position: Monaco.Position): void {
   if (!model) return
   const word = model.getWordAtPosition(position)
   if (!word) return
-  const reference = findVariableReferenceAt(
-    props.section.stSource,
-    declaredVariableNames.value,
-    position.lineNumber,
-    word.startColumn
+  if (!declaredVariableNames.value.has(word.word.toUpperCase())) return
+  if (isSectionAnalysisStale(props.section.id)) {
+    refreshSectionAnalysis(props.section.id)
+  }
+  const reference = state.variableReferences.find(
+    (item) =>
+      item.sectionId === props.section.id &&
+      item.line === position.lineNumber &&
+      item.column === word.startColumn
   )
-  if (!reference) return
-  const variable = (state.doc?.variables ?? []).find(
-    (item) => item.name.trim().toUpperCase() === reference.name.toUpperCase()
-  )
-  if (!variable) return
-  linkEditorVariable(variable.id)
+  if (!reference || !reference.targetId) return
+  linkEditorVariable(reference.targetId)
 }
 
 /* ---------- fallback textarea path ---------- */
