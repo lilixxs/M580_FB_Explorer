@@ -100,7 +100,6 @@ function buildMessages(): Record<string, Catalog> {
 interface ComposerAdapter {
   locale: { value: string }
   t: (key: string, named?: Record<string, unknown>) => unknown
-  mergeLocaleMessage: (locale: string, message: Record<string, unknown>) => void
 }
 
 function isLocaleCode(value: unknown): value is LocaleCode {
@@ -183,15 +182,4 @@ export function setLocale(value: string): void {
 export function t(key: string, params?: Record<string, unknown>): string {
   const message = params === undefined ? composer.t(key) : composer.t(key, params)
   return typeof message === 'string' ? message : String(message)
-}
-
-/**
- * Add or extend the message catalog of a language at runtime.
- *
- * The bundled catalogs are already merged at load time; this is the escape hatch for a catalog
- * that is not part of `src/locales`.
- */
-export function registerLocaleMessages(value: string, messages: Record<string, unknown>): void {
-  if (!isLocaleCode(value)) return
-  composer.mergeLocaleMessage(value, messages)
 }

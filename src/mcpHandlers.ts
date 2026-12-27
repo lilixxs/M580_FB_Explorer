@@ -1,5 +1,4 @@
-import type { McpHandlers, McpToolSchema } from './core/mcp'
-import { MCP_TOOL_SCHEMAS } from './core/mcp'
+import type { McpHandlers } from './core/mcp'
 import { buildSnippet, type SnippetKind } from './core/st'
 import { activeSection, state } from './store'
 import type { CallRef, VariableCategory } from './types'
@@ -112,10 +111,6 @@ function offsetAt(source: string, line: number, column: number): number {
 
 function sectionCallCount(sectionId: string): number {
   return state.calls.filter((call) => call.sectionId === sectionId).length
-}
-
-export function getMcpToolSchemas(): McpToolSchema[] {
-  return MCP_TOOL_SCHEMAS
 }
 
 export function getMcpState(): unknown {

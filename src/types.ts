@@ -109,18 +109,9 @@ export interface CallRef {
 /** Which list the calls panel shows. */
 export type ReferenceView = 'calls' | 'references'
 
-export interface ParseErrorInfo {
-  message: string
-  detail?: string
-}
-
 export const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 export const WIDE_TYPES = new Set(['DINT', 'UDINT', 'DWORD', 'REAL'])
-
-export function isVariableCategory(value: string): value is VariableCategory {
-  return (CATEGORY_ORDER as string[]).includes(value)
-}
 
 export function emptyVariableInput(category: VariableCategory): VariableInput {
   return {

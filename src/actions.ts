@@ -27,10 +27,6 @@ export function setStatus(text: string, type: StatusType = 'info'): void {
   state.status = { text, type, at: Date.now() }
 }
 
-export function clearStatus(): void {
-  state.status = null
-}
-
 /**
  * Mark one section as having unsaved source edits.
  *
