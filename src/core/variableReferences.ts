@@ -13,7 +13,7 @@
  * - typed/based literal prefixes (`t#2s`, `2#0000_0000`) and numeric literals.
  */
 
-import { isKeyword, maskCommentsAndStrings, positionAt } from './st'
+import { buildLineStarts, isKeyword, maskCommentsAndStrings, positionAtWithLineStarts } from './st'
 import type { VariableAccess } from '../types'
 
 export interface ExtractedVariableReference {
@@ -128,6 +128,7 @@ export function extractVariableReferences(
   const masked = maskDeclarationBlocks(maskCommentsAndStrings(source))
   const tokens = tokenize(masked)
   const lines = source.split(/\r\n|\r|\n/)
+  const lineStarts = buildLineStarts(source)
   const references: ExtractedVariableReference[] = []
   const parenStack: Array<'call' | 'group'> = []
 
@@ -164,7 +165,7 @@ export function extractVariableReferences(
     else if (next !== null && next.value === ':=') access = 'write'
     else if (previous !== null && previous.value === '=>') access = 'write'
 
-    const position = positionAt(source, token.start)
+    const position = positionAtWithLineStarts(lineStarts, token.start)
     references.push({
       name: token.value,
       line: position.line,
