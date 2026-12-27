@@ -1,5 +1,25 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { addVariable, deleteVariable, jumpToCall, jumpToReference, linkEditorVariable, loadExchangeXml, moveVariable, revealVariable, saveActiveSection, selectSection, selectVariable, setActiveSource, setReferenceView } from '../src/actions'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as stCore from '../src/core/st'
+import * as variableRefsCore from '../src/core/variableReferences'
+import {
+  addVariable,
+  deleteVariable,
+  formatActiveSection,
+  isSectionAnalysisStale,
+  jumpToCall,
+  jumpToReference,
+  linkEditorVariable,
+  loadExchangeXml,
+  moveVariable,
+  refreshSectionAnalysis,
+  replaceInActiveSection,
+  revealVariable,
+  saveActiveSection,
+  selectSection,
+  selectVariable,
+  setActiveSource,
+  setReferenceView
+} from '../src/actions'
 import { emptyVariableInput } from '../src/types'
 import { state } from '../src/store'
 
@@ -24,8 +44,13 @@ beforeEach(() => {
   state.referenceView = 'calls'
   state.referenceFocusNonce = 0
   state.dirty = false
+  state.dirtySections = {}
   state.activeSectionId = ''
   state.selectedVariableId = ''
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
 })
 
 describe('editor save flow', () => {
@@ -293,5 +318,83 @@ describe('variable and call linkage', () => {
     expect(state.variableReferences.some((reference) => reference.targetName === 'xUnused')).toBe(true)
     expect(deleteVariable(state.doc!.variables.find((variable) => variable.name === 'xUnused')!.id)).toBe(true)
     expect(state.variableReferences.some((reference) => reference.targetName === 'xUnused')).toBe(false)
+  })
+
+  it('reuses cached references without re-parsing when no section is analysis-stale', () => {
+    loadExchangeXml(CALL_PROGRAM, 'Calls.xst')
+    const variable = state.doc!.variables.find((item) => item.name === 'xRun')!
+    const refSpy = vi.spyOn(variableRefsCore, 'extractVariableReferences')
+    const callSpy = vi.spyOn(stCore, 'extractRawCalls')
+
+    linkEditorVariable(variable.id)
+
+    expect(refSpy).not.toHaveBeenCalled()
+    expect(callSpy).not.toHaveBeenCalled()
+    expect(state.selectedVariableId).toBe(variable.id)
+    expect(state.referenceView).toBe('references')
+  })
+
+  it('refreshes only the edited ST section, keeps dirtySections intact, and hits cache on subsequent clicks', () => {
+    loadExchangeXml(CALL_PROGRAM, 'Calls.xst')
+    const [sectionA, sectionB] = state.doc!.sections
+    const xUnused = state.doc!.variables.find((item) => item.name === 'xUnused')!
+    const tonRun = state.doc!.variables.find((item) => item.name === 'tonRun')!
+
+    selectSection(sectionA.id)
+    setActiveSource('tonRun(IN := xUnused);')
+    expect(state.dirtySections[sectionA.id]).toBe(true)
+    expect(isSectionAnalysisStale(sectionA.id)).toBe(true)
+    expect(isSectionAnalysisStale(sectionB.id)).toBe(false)
+
+    const refSpy = vi.spyOn(variableRefsCore, 'extractVariableReferences')
+    const callSpy = vi.spyOn(stCore, 'extractRawCalls')
+
+    // First click refreshes only sectionA, never sectionB.
+    linkEditorVariable(xUnused.id)
+    expect(refSpy).toHaveBeenCalledTimes(1)
+    expect(refSpy).toHaveBeenCalledWith('tonRun(IN := xUnused);', expect.any(Set))
+    expect(callSpy).toHaveBeenCalledTimes(1)
+    expect(callSpy).toHaveBeenCalledWith('tonRun(IN := xUnused);')
+    expect(state.variableReferences.some((item) => item.sectionId === sectionA.id && item.targetId === xUnused.id)).toBe(true)
+    expect(state.variableReferences.some((item) => item.sectionId === sectionB.id && item.targetId === tonRun.id)).toBe(true)
+    // Section order is preserved (sectionA before sectionB).
+    const firstA = state.variableReferences.findIndex((item) => item.sectionId === sectionA.id)
+    const firstB = state.variableReferences.findIndex((item) => item.sectionId === sectionB.id)
+    expect(firstA).toBeGreaterThanOrEqual(0)
+    expect(firstB).toBeGreaterThan(firstA)
+
+    // Analysis-stale flag is cleared, but unsaved XML dirty state remains intact.
+    expect(isSectionAnalysisStale(sectionA.id)).toBe(false)
+    expect(state.dirtySections[sectionA.id]).toBe(true)
+    expect(state.dirty).toBe(true)
+
+    // Second click on another variable in the same dirty section hits cache with zero parsing.
+    refSpy.mockClear()
+    callSpy.mockClear()
+    linkEditorVariable(tonRun.id)
+    expect(refSpy).not.toHaveBeenCalled()
+    expect(callSpy).not.toHaveBeenCalled()
+    expect(state.selectedVariableId).toBe(tonRun.id)
+    expect(state.dirtySections[sectionA.id]).toBe(true)
+  })
+
+  it('marks section analysis stale on formatActiveSection and replaceInActiveSection', () => {
+    loadExchangeXml(CALL_PROGRAM, 'Calls.xst')
+    const [sectionA, sectionB] = state.doc!.sections
+    selectSection(sectionA.id)
+
+    expect(formatActiveSection()).toBe(true)
+    expect(isSectionAnalysisStale(sectionA.id)).toBe(true)
+    expect(isSectionAnalysisStale(sectionB.id)).toBe(false)
+    expect(refreshSectionAnalysis(sectionA.id)).toBe(true)
+    expect(isSectionAnalysisStale(sectionA.id)).toBe(false)
+    expect(state.dirtySections[sectionA.id]).toBe(true)
+
+    expect(replaceInActiveSection('xRun', 'xUnused')).toBe(1)
+    expect(isSectionAnalysisStale(sectionA.id)).toBe(true)
+    expect(refreshSectionAnalysis(sectionA.id)).toBe(true)
+    expect(isSectionAnalysisStale(sectionA.id)).toBe(false)
+    expect(state.variableReferences.some((item) => item.sectionId === sectionA.id && item.name === 'xUnused')).toBe(true)
+    expect(state.dirtySections[sectionA.id]).toBe(true)
   })
 })
