@@ -1,6 +1,4 @@
 import { computed, reactive } from 'vue'
-import { getHelpMarkdown } from './data/helpContent'
-import { locale } from './i18n'
 import { localize } from './localize'
 import {
   CATEGORY_ORDER,
@@ -77,7 +75,7 @@ export const state = reactive<UiState>({
   jump: null,
   variableFocusNonce: 0,
   variableEditor: null,
-  get helpMarkdown() { return getHelpMarkdown(locale.value) },
+  helpMarkdown: '',
   bootError: ''
 })
 

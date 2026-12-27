@@ -19,38 +19,70 @@ export const HELP_README_FILES: Readonly<Record<LocaleCode, string>> = {
 /**
  * Every README in the repository root, keyed by its path.
  *
- * The glob is resolved at build time. A README that is not written yet is simply not matched, so
- * the fallback in `getHelpMarkdown` decides what the page shows instead of failing to load.
+ * The glob is lazy (`eager: false`) so README documents are split into separate async chunks and
+ * only fetched when the user opens the help drawer or invokes `m580_get_help`.
  */
-const readmeDocuments = import.meta.glob('../../README*.md', {
-  eager: true,
+const readmeLoaders = import.meta.glob('../../README*.md', {
+  eager: false,
   query: '?raw',
   import: 'default'
-}) as Record<string, string>
+}) as Record<string, () => Promise<string>>
 
-/** Document content keyed by file name, because the glob keys carry a relative directory. */
-const documentsByFileName: ReadonlyMap<string, string> = new Map(
-  Object.entries(readmeDocuments).map(([path, content]) => [
+/** Document loaders keyed by file name, because the glob keys carry a relative directory. */
+const loadersByFileName: ReadonlyMap<string, () => Promise<string>> = new Map(
+  Object.entries(readmeLoaders).map(([path, loader]) => [
     path.slice(path.lastIndexOf('/') + 1),
-    content
+    loader
   ])
 )
 
+const helpCache = new Map<string, string>()
+const inFlightLoads = new Map<string, Promise<string>>()
+
+async function loadByFileName(fileName: string): Promise<string | undefined> {
+  const cached = helpCache.get(fileName)
+  if (cached !== undefined) return cached
+  const loader = loadersByFileName.get(fileName)
+  if (!loader) return undefined
+  const existing = inFlightLoads.get(fileName)
+  if (existing) return existing
+  const pending = loader()
+    .then((content) => {
+      if (content?.trim()) helpCache.set(fileName, content)
+      return content
+    })
+    .finally(() => {
+      inFlightLoads.delete(fileName)
+    })
+  inFlightLoads.set(fileName, pending)
+  return pending
+}
+
 /**
- * Help text of one language.
+ * Load the help Markdown of one language on demand.
  *
- * An unknown language or a README that is missing falls back to Simplified Chinese. A missing
- * default help stops the build or the load instead of publishing an empty help drawer.
+ * An unknown language or a README that is missing or fails to load falls back to Simplified
+ * Chinese. A missing default help throws instead of publishing an empty help drawer.
  */
-export function getHelpMarkdown(language: string): string {
+export async function loadHelpMarkdown(language: string): Promise<string> {
   const fileName = HELP_README_FILES[language as LocaleCode]
-  const localized = fileName === undefined ? undefined : documentsByFileName.get(fileName)
-  if (localized?.trim()) return localized
-  const fallback = documentsByFileName.get(HELP_README_FILES['zh-CN'])
+  if (fileName !== undefined) {
+    try {
+      const localized = await loadByFileName(fileName)
+      if (localized?.trim()) return localized
+    } catch {
+      if (fileName === HELP_README_FILES['zh-CN']) {
+        throw new Error('Missing default help document: README.md')
+      }
+    }
+  }
+  const fallback = await loadByFileName(HELP_README_FILES['zh-CN'])
   if (!fallback?.trim()) throw new Error('Missing default help document: README.md')
   return fallback
 }
 
-/** Compatibility exports for tooling and the existing help tests. */
-export const HELP_MARKDOWN = getHelpMarkdown('zh-CN')
-export const README_MARKDOWN = getHelpMarkdown('en')
+/** Return cached help Markdown synchronously if it was already loaded. */
+export function getCachedHelpMarkdown(language: string): string | undefined {
+  const fileName = HELP_README_FILES[language as LocaleCode] ?? HELP_README_FILES['zh-CN']
+  return helpCache.get(fileName)
+}

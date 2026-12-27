@@ -11,6 +11,9 @@
  */
 import { computed, ref } from 'vue'
 import { createI18n } from 'vue-i18n'
+import zhCNBase from './locales/zh-CN.json'
+import zhCNApp from './locales/app.zh-CN.json'
+import zhCNCore from './locales/core.zh-CN.json'
 
 export type LocaleCode = 'zh-CN' | 'en' | 'zh-TW' | 'ja' | 'ko'
 
@@ -37,12 +40,12 @@ type Catalog = Record<string, unknown>
  * - `<area>.<locale>.json` — one extra area of that language, for example `app.zh-CN.json`
  *   (top bar, tree, help, new block) or `core.zh-CN.json` (parser, serializer, validation).
  *
- * The glob is resolved at build time and tolerates an absent file: a catalog that is not written
- * yet is simply not matched, so a missing translation never breaks the build.
+ * The glob is lazy (`eager: false`) so non-default locales are split into separate async chunks
+ * and only fetched when needed.
  */
-const catalogFiles = import.meta.glob('./locales/*.json', { eager: true, import: 'default' }) as Record<
+const catalogLoaders = import.meta.glob('./locales/*.json', { eager: false, import: 'default' }) as Record<
   string,
-  Catalog
+  () => Promise<Catalog>
 >
 
 interface CatalogFile {
@@ -61,52 +64,55 @@ function parseCatalogFile(path: string): CatalogFile | null {
 }
 
 /**
- * Merge every catalog into one message tree.
+ * Merge a single locale's catalogs into one message tree.
  *
  * The base `<locale>.json` contributes its namespaces at the root. An area catalog
  * `<area>.<locale>.json` contributes its content under the area name, so `core.zh-CN.json`
  * answers `t('core.exportXdb.…')` and `app.zh-CN.json` answers `t('app.newBlock.title')`.
- *
- * The base catalog is applied first, then the area catalogs in path order, so an area may override
- * a base key. Areas do not share keys today; the order only makes the result deterministic.
  */
-function buildMessages(): Record<string, Catalog> {
-  const merged: Record<string, Catalog> = {}
-  const files: Array<{ path: string; content: Catalog; parsed: CatalogFile }> = []
-  for (const [path, content] of Object.entries(catalogFiles)) {
-    const parsed = parseCatalogFile(path)
-    if (parsed) files.push({ path, content, parsed })
-  }
+function mergeLocaleCatalogs(files: Array<{ path: string; content: Catalog; parsed: CatalogFile }>): Catalog {
   files.sort((a, b) => {
     const baseA = a.parsed.area === '' ? 0 : 1
     const baseB = b.parsed.area === '' ? 0 : 1
     return baseA - baseB || a.path.localeCompare(b.path)
   })
+  let merged: Catalog = {}
   for (const file of files) {
-    const current = merged[file.parsed.locale] ?? {}
     const area = file.parsed.area
     if (area === '') {
-      merged[file.parsed.locale] = { ...current, ...file.content }
+      merged = { ...merged, ...file.content }
       continue
     }
-    const existing = current[area]
+    const existing = merged[area]
     const nested = existing !== null && typeof existing === 'object' ? (existing as Catalog) : {}
-    merged[file.parsed.locale] = { ...current, [area]: { ...nested, ...file.content } }
+    merged = { ...merged, [area]: { ...nested, ...file.content } }
   }
   return merged
+}
+
+/** Default fallback messages are bundled synchronously so initial paint and fallbacks never fail. */
+function buildDefaultMessages(): Record<string, Catalog> {
+  return {
+    [DEFAULT_LOCALE]: {
+      ...(zhCNBase as Catalog),
+      app: { ...(zhCNApp as Catalog) },
+      core: { ...(zhCNCore as Catalog) }
+    }
+  }
 }
 
 /** The composer surface this module depends on; keeps the vue-i18n generic types out of the page. */
 interface ComposerAdapter {
   locale: { value: string }
   t: (key: string, named?: Record<string, unknown>) => unknown
+  mergeLocaleMessage: (locale: string, message: Record<string, unknown>) => void
 }
 
 function isLocaleCode(value: unknown): value is LocaleCode {
   return typeof value === 'string' && SUPPORTED_LOCALES.some((entry) => entry.value === value)
 }
 
-function readStoredLocale(): LocaleCode {
+export function readStoredLocale(): LocaleCode {
   try {
     if (typeof localStorage === 'undefined') return DEFAULT_LOCALE
     const raw = localStorage.getItem(LOCALE_STORAGE_KEY)
@@ -135,7 +141,10 @@ function applyDocumentLanguage(value: LocaleCode): void {
 }
 
 /** Source of truth of the active language; the exported `locale` ref reads and writes it. */
-const activeLocale = ref<LocaleCode>(readStoredLocale())
+const activeLocale = ref<LocaleCode>(DEFAULT_LOCALE)
+const loadedLocales = new Set<LocaleCode>([DEFAULT_LOCALE])
+const loadingLocales = new Map<LocaleCode, Promise<void>>()
+let localeRequestSeq = 0
 
 export const i18n = createI18n({
   legacy: false,
@@ -144,33 +153,88 @@ export const i18n = createI18n({
   fallbackLocale: DEFAULT_LOCALE,
   // The catalogs are plain JSON trees whose leaves are resolved at runtime; Vue I18n types its
   // message leaves more narrowly than the loader can express, so the tree passes one narrow cast.
-  messages: buildMessages() as unknown as Record<string, Record<string, never>>
+  messages: buildDefaultMessages() as unknown as Record<string, Record<string, never>>
 })
 
 const composer = i18n.global as unknown as ComposerAdapter
 
 applyDocumentLanguage(activeLocale.value)
 
+/**
+ * Load and merge all area catalogs for `target` once, deduplicating concurrent requests.
+ */
+export async function ensureLocaleLoaded(target: LocaleCode): Promise<void> {
+  if (loadedLocales.has(target)) return
+  const existing = loadingLocales.get(target)
+  if (existing) return existing
+
+  const entries: Array<{ path: string; parsed: CatalogFile; load: () => Promise<Catalog> }> = []
+  for (const [path, load] of Object.entries(catalogLoaders)) {
+    const parsed = parseCatalogFile(path)
+    if (parsed && parsed.locale === target) {
+      entries.push({ path, parsed, load })
+    }
+  }
+
+  const pending = (async () => {
+    const loaded = await Promise.all(
+      entries.map(async (entry) => ({
+        path: entry.path,
+        parsed: entry.parsed,
+        content: await entry.load()
+      }))
+    )
+    const merged = mergeLocaleCatalogs(loaded)
+    composer.mergeLocaleMessage(target, merged)
+    loadedLocales.add(target)
+  })().finally(() => {
+    loadingLocales.delete(target)
+  })
+
+  loadingLocales.set(target, pending)
+  return pending
+}
+
+/**
+ * Restore the remembered language from `localStorage` before mounting the app.
+ * Falls back to `DEFAULT_LOCALE` cleanly if the remembered locale fails to load.
+ */
+export async function initLocale(): Promise<void> {
+  const stored = readStoredLocale()
+  if (stored === DEFAULT_LOCALE) return
+  await setLocale(stored)
+}
+
 /** Active language. Assigning a value routes through the same path as `setLocale`. */
 export const locale = computed<LocaleCode>({
   get: () => activeLocale.value,
   set: (value) => {
-    setLocale(value)
+    void setLocale(value)
   }
 })
 
 /**
- * Switch the interface language.
+ * Switch the interface language asynchronously.
  *
  * An unsupported code is ignored, so a stale stored value or a foreign value can never blank the
- * interface. The document and the ST source are left untouched.
+ * interface. While the target locale's chunks are loading, the current language remains visible.
+ * Rapid consecutive calls discard stale results via `localeRequestSeq`. The document and the ST
+ * source are left untouched.
  */
-export function setLocale(value: string): void {
-  if (!isLocaleCode(value)) return
+export async function setLocale(value: string): Promise<boolean> {
+  if (!isLocaleCode(value)) return false
+  const requestId = ++localeRequestSeq
+  try {
+    await ensureLocaleLoaded(value)
+  } catch {
+    return false
+  }
+  if (requestId !== localeRequestSeq) return false
   activeLocale.value = value
   composer.locale.value = value
   persistLocale(value)
   applyDocumentLanguage(value)
+  return true
 }
 
 /**

@@ -1,16 +1,14 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
-import { Button as TButton, Drawer as TDrawer, ConfigProvider as TConfigProvider } from 'tdesign-vue-next'
+import { computed, defineAsyncComponent, ref, watch, onMounted, onBeforeUnmount } from 'vue'
+import { Button as TButton } from 'tdesign-vue-next/es/button'
+import { ConfigProvider as TConfigProvider } from 'tdesign-vue-next/es/config-provider'
 import { locale, setLocale, SUPPORTED_LOCALES, t } from './i18n'
 import { componentLocale } from './tdesignLocale'
 import SplitPane from './components/SplitPane.vue'
 import TreePanel from './components/TreePanel.vue'
 import VariablesPanel from './components/VariablesPanel.vue'
 import CallsPanel from './components/CallsPanel.vue'
-import CodeEditor from './components/CodeEditor.vue'
 import PinDiagram from './components/PinDiagram.vue'
-import VariableDialog from './components/VariableDialog.vue'
-import NewBlockDialog from './components/NewBlockDialog.vue'
 import { DEMO_FILES } from './data/demo'
 import {
   createNewBlockDocument,
@@ -21,15 +19,28 @@ import {
   setStatus
 } from './actions'
 import { activeSection, state } from './store'
-import { renderMarkdown } from './core/markdown'
+
+const CodeEditor = defineAsyncComponent(() => import('./components/CodeEditor.vue'))
+const VariableDialog = defineAsyncComponent(() => import('./components/VariableDialog.vue'))
+const NewBlockDialog = defineAsyncComponent(() => import('./components/NewBlockDialog.vue'))
+const HelpDrawer = defineAsyncComponent(() => import('./components/HelpDrawer.vue'))
+const TDrawer = defineAsyncComponent(() => import('tdesign-vue-next/es/drawer').then((mod) => mod.Drawer))
 
 const fileInput = ref<HTMLInputElement | null>(null)
 const dragActive = ref(false)
 const helpOpen = ref(false)
+const helpMounted = ref(false)
 const newBlockOpen = ref(false)
+const newBlockMounted = ref(false)
+const variableDialogMounted = ref(false)
 const exportWarnings = ref<string[]>([])
 const warningsOpen = ref(false)
-const helpHtml = computed(() => renderMarkdown(state.helpMarkdown))
+const warningsMounted = ref(false)
+
+watch(helpOpen, (open) => { if (open) helpMounted.value = true })
+watch(newBlockOpen, (open) => { if (open) newBlockMounted.value = true })
+watch(warningsOpen, (open) => { if (open) warningsMounted.value = true })
+watch(() => state.variableEditor, (editor) => { if (editor) variableDialogMounted.value = true }, { immediate: true })
 
 const section = computed(() => activeSection.value)
 const docLabel = computed(() => {
@@ -59,9 +70,9 @@ async function importFile(file: File): Promise<void> {
   }
 }
 
-function loadDemo(index: number): void {
+async function loadDemo(index: number): Promise<void> {
   if (!confirmReplace()) return
-  loadDemoFile(index)
+  await loadDemoFile(index)
 }
 
 function confirmReplace(): boolean {
@@ -69,17 +80,14 @@ function confirmReplace(): boolean {
   return window.confirm(t('app.confirmReplace'))
 }
 
-/**
- * README 语言导航链接在帮助抽屉内切换界面语言，不打开 Markdown 文件。
- * 该处理只改变语言：当前文档、ST 源码和「有修改」标记保持不变。
- */
-function onHelpLinkClick(event: MouseEvent): void {
-  const target = event.target
-  if (!(target instanceof Element)) return
-  const link = target.closest('[data-help-language]')
-  if (!link) return
-  event.preventDefault()
-  setLocale(String(link.getAttribute('data-help-language') ?? ''))
+async function onLanguageChange(event: Event): Promise<void> {
+  const select = event.target as HTMLSelectElement
+  const target = select.value
+  const ok = await setLocale(target)
+  if (!ok && select.value !== locale.value) {
+    select.value = locale.value
+    setStatus(t('app.localeLoadFailed'), 'error')
+  }
 }
 
 /** Replace guard for the top bar 新建功能块 dialog: cancel keeps the current document untouched. */
@@ -154,7 +162,7 @@ function onExport(): void {
       <span class="spacer"></span>
 
       <div class="header-actions">
-        <select class="field-input language-select" data-testid="language-select" :aria-label="t('app.language')" :value="locale" @change="setLocale(($event.target as HTMLSelectElement).value)">
+        <select class="field-input language-select" data-testid="language-select" :aria-label="t('app.language')" :value="locale" @change="onLanguageChange">
           <option v-for="language in SUPPORTED_LOCALES" :key="language.value" :value="language.value">{{ language.label }}</option>
         </select>
         <input
@@ -210,7 +218,7 @@ function onExport(): void {
               <VariablesPanel />
             </template>
             <template #b>
-              <CodeEditor v-if="section" :key="`${state.doc?.fileName}:${section.id}:${section.language}`" :section="section" />
+              <CodeEditor v-if="section" :section="section" />
               <section v-else class="panel">
                 <div class="empty-hint">{{ t('app.emptyEditor') }}</div>
               </section>
@@ -234,12 +242,10 @@ function onExport(): void {
       <span v-if="state.doc?.warnings.length">{{ t('app.warningCount', { count: state.doc.warnings.length }) }}</span>
     </footer>
 
-    <VariableDialog />
-    <NewBlockDialog v-model:visible="newBlockOpen" @submit="onNewBlockSubmit" />
-    <TDrawer v-model:visible="helpOpen" :header="t('app.helpTitle')" size="min(760px, 96vw)" :footer="false">
-      <div class="markdown" v-html="helpHtml" @click="onHelpLinkClick"></div>
-    </TDrawer>
-    <TDrawer v-model:visible="warningsOpen" :header="t('app.exportTitle')" size="min(620px, 96vw)" :footer="false">
+    <VariableDialog v-if="variableDialogMounted" />
+    <NewBlockDialog v-if="newBlockMounted" v-model:visible="newBlockOpen" @submit="onNewBlockSubmit" />
+    <HelpDrawer v-if="helpMounted" v-model:visible="helpOpen" />
+    <TDrawer v-if="warningsMounted" v-model:visible="warningsOpen" :header="t('app.exportTitle')" size="min(620px, 96vw)" :footer="false">
       <p>{{ t('app.exportNote') }}</p>
       <ul><li v-for="(warning, index) in exportWarnings" :key="index">{{ warning }}</li></ul>
     </TDrawer>

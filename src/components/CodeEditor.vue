@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type * as Monaco from 'monaco-editor'
-import { Button as TButton, Input as TInput } from 'tdesign-vue-next'
+import { Button as TButton } from 'tdesign-vue-next/es/button'
+import { Input as TInput } from 'tdesign-vue-next/es/input'
 import FunctionCallDialog from './FunctionCallDialog.vue'
 import {
   formatActiveSection,
@@ -23,6 +24,7 @@ import {
 } from '../core/st'
 import type { SnippetKind } from '../core/st'
 import type { CallInsertPayload } from '../core/functionLibrary'
+import { ensureXmlLanguage, loadMonaco } from '../core/monacoRuntime'
 import { locale, t } from '../i18n'
 import { state } from '../store'
 import type { ProgramSection } from '../types'
@@ -52,7 +54,16 @@ let mouseDisposable: Monaco.IDisposable | null = null
 let actionDisposables: Monaco.IDisposable[] = []
 let decorations: Monaco.editor.IEditorDecorationsCollection | null = null
 let matches: Monaco.editor.FindMatch[] = []
+/** Per-section Monaco models and view states kept for the lifetime of the current document. */
+const models = new Map<string, Monaco.editor.ITextModel>()
+const viewStates = new Map<string, Monaco.editor.ICodeEditorViewState | null>()
+/** Last source text reference synced between the model and reactive state per section. */
+const lastSyncedSource = new Map<string, string>()
+let activeModelSectionId: string | null = null
+let currentDocRef = state.doc
+let lastAppliedJumpNonce = 0
 let syncing = false
+let isEmittingFromEditor = false
 /** Set before the async load resolves so a late import never touches a destroyed instance. */
 let unmounted = false
 let loadGeneration = 0
@@ -380,15 +391,126 @@ function refreshEditorText(monaco: typeof Monaco | null): void {
   registerFormatting(monaco)
 }
 
+function sectionSource(section: ProgramSection): string {
+  return section.language === 'ST' ? section.stSource : section.xmlSource
+}
+
+function sectionMonacoLanguage(section: ProgramSection): 'st' | 'xml' {
+  return section.language === 'ST' ? 'st' : 'xml'
+}
+
+function getOrCreateModel(monaco: typeof Monaco, section: ProgramSection): Monaco.editor.ITextModel {
+  const existing = models.get(section.id)
+  const expectedLanguage = sectionMonacoLanguage(section)
+  const expectedSource = sectionSource(section)
+  if (existing && !existing.isDisposed()) {
+    if (existing.getLanguageId() !== expectedLanguage) {
+      monaco.editor.setModelLanguage(existing, expectedLanguage)
+    }
+    return existing
+  }
+  const model = monaco.editor.createModel(expectedSource, expectedLanguage)
+  models.set(section.id, model)
+  lastSyncedSource.set(section.id, expectedSource)
+  return model
+}
+
+function clearTransientEditorState(): void {
+  invalidateMatches()
+  matchError.value = ''
+  callInsertRange = null
+  callFallbackRange = null
+  callDialogVisible.value = false
+}
+
+function disposeAllModels(): void {
+  const editor = editorRef.value
+  if (editor) {
+    syncing = true
+    try {
+      editor.setModel(null)
+    } finally {
+      syncing = false
+    }
+  }
+  for (const model of models.values()) {
+    if (!model.isDisposed()) model.dispose()
+  }
+  models.clear()
+  viewStates.clear()
+  lastSyncedSource.clear()
+  activeModelSectionId = null
+}
+
+function syncCursorFromEditor(editor: Monaco.editor.IStandaloneCodeEditor): void {
+  const position = editor.getPosition()
+  cursorPosition.value = position
+    ? { line: position.lineNumber, column: position.column }
+    : { line: 1, column: 1 }
+}
+
+function activateSection(section: ProgramSection): void {
+  const editor = editorRef.value
+  const monaco = monacoRef.value
+  if (!editor || !monaco) {
+    if (fallback.value) {
+      clearTransientEditorState()
+      cursorPosition.value = { line: 1, column: 1 }
+      applyPendingJump()
+    }
+    return
+  }
+  if (activeModelSectionId === section.id && editor.getModel() === models.get(section.id)) {
+    return
+  }
+  if (activeModelSectionId !== null && activeModelSectionId !== section.id) {
+    viewStates.set(activeModelSectionId, editor.saveViewState())
+  }
+  clearTransientEditorState()
+  const model = getOrCreateModel(monaco, section)
+  const expectedSource = sectionSource(section)
+  if (lastSyncedSource.get(section.id) !== expectedSource) {
+    if (model.getValue() !== expectedSource) {
+      syncing = true
+      try {
+        model.setValue(expectedSource)
+      } finally {
+        syncing = false
+      }
+    }
+    lastSyncedSource.set(section.id, expectedSource)
+  }
+  syncing = true
+  try {
+    editor.setModel(model)
+    activeModelSectionId = section.id
+    editor.updateOptions({ readOnly: section.language !== 'ST' })
+    const savedState = viewStates.get(section.id)
+    if (savedState) {
+      editor.restoreViewState(savedState)
+    } else {
+      editor.setPosition({ lineNumber: 1, column: 1 })
+      editor.setScrollTop(0)
+      editor.setScrollLeft(0)
+    }
+  } finally {
+    syncing = false
+  }
+  syncCursorFromEditor(editor)
+  applyPendingJump()
+}
+
 function createEditor(monaco: typeof Monaco): void {
   const host = hostElement.value
   if (!host || unmounted) return
   monacoRef.value = monaco
+  currentDocRef = state.doc
+  const initialSection = props.section
+  const initialModel = getOrCreateModel(monaco, initialSection)
   const editor = monaco.editor.create(host, {
-    value: props.section.language === 'ST' ? props.section.stSource : props.section.xmlSource,
-    language: isSt.value ? 'st' : 'xml',
+    model: initialModel,
     theme: 'm580-claude-light',
-    readOnly: isReadOnly.value,
+    readOnly: initialSection.language !== 'ST',
     automaticLayout: true,
     fontSize: 13,
     lineHeight: 20,
@@ -405,11 +527,21 @@ function createEditor(monaco: typeof Monaco): void {
     padding: { top: 6, bottom: 6 }
   })
   editorRef.value = editor
+  activeModelSectionId = initialSection.id
   decorations = editor.createDecorationsCollection([])
+  syncCursorFromEditor(editor)
 
   editor.onDidChangeModelContent(() => {
     if (syncing) return
-    setActiveSource(editor.getValue())
+    const sectionId = activeModelSectionId ?? props.section.id
+    const value = editor.getValue()
+    lastSyncedSource.set(sectionId, value)
+    isEmittingFromEditor = true
+    try {
+      setActiveSource(value)
+    } finally {
+      isEmittingFromEditor = false
+    }
     // Editing, inserting a snippet or inserting a call invalidates every cached match range.
     invalidateMatches()
   })
@@ -426,30 +558,11 @@ function createEditor(monaco: typeof Monaco): void {
   registerFormatting(monaco)
 }
 
-async function loadMonaco(): Promise<typeof Monaco> {
-  // The worker class must exist before the first editor is created, so it is imported and
-  // registered before the editor API module is evaluated.
-  const workerModule = await import('monaco-editor/esm/vs/editor/editor.worker?worker')
-  const EditorWorker = workerModule.default
-  ;(self as unknown as { MonacoEnvironment?: unknown }).MonacoEnvironment = {
-    getWorker: () => new EditorWorker()
-  }
-  const [monaco] = await Promise.all([
-    import('monaco-editor/esm/vs/editor/editor.api'),
-    // Side effect only. The API entry alone registers no editor contributions: without this
-    // module the context menu, the suggest widget, the find widget and
-    // `editor.action.formatDocument` are all absent.
-    // @ts-expect-error monaco-editor ships editor.api.d.ts but no declaration for this internal entry.
-    import('monaco-editor/esm/vs/editor/editor.all'),
-    import('monaco-editor/esm/vs/basic-languages/xml/xml.contribution')
-  ])
-  return monaco as unknown as typeof Monaco
-}
-
 onMounted(async () => {
   const generation = ++loadGeneration
   try {
     const monaco = await loadMonaco()
+    if (!isSt.value) await ensureXmlLanguage()
     if (unmounted || generation !== loadGeneration) return
     registerLanguage(monaco)
     await nextTick()
@@ -471,10 +584,17 @@ onMounted(async () => {
   applyPendingJump()
 })
 
-/** Reveal the jump request that was issued before this editor instance finished loading. */
+/** Reveal the jump request once the target section model is active and loaded. */
 function applyPendingJump(): void {
   const jump = state.jump
-  if (!jump || jump.sectionId !== props.section.id) return
+  if (!jump || jump.nonce === lastAppliedJumpNonce) return
+  if (jump.sectionId !== props.section.id) return
+  if (loading.value) return
+  if (editorRef.value && activeModelSectionId !== props.section.id) {
+    activateSection(props.section)
+    return
+  }
+  lastAppliedJumpNonce = jump.nonce
   revealLine(jump.line, jump.column)
 }
 
@@ -493,35 +613,70 @@ onBeforeUnmount(() => {
   decorations?.clear()
   decorations = null
   matches = []
+  callInsertRange = null
+  callFallbackRange = null
+  callDialogVisible.value = false
+  disposeAllModels()
+  currentDocRef = null
   const editor = editorRef.value
   editorRef.value = null
-  // StandaloneEditor owns the model it created and disposes it here as well.
   editor?.dispose()
 })
+
+watch(
+  () => [state.doc, props.section] as const,
+  ([nextDoc, nextSection]) => {
+    if (nextDoc !== currentDocRef) {
+      currentDocRef = nextDoc
+      clearTransientEditorState()
+      disposeAllModels()
+    }
+    activateSection(nextSection)
+  },
+  { flush: 'post' }
+)
 
 watch(
   () => [props.section.stSource, props.section.xmlSource, props.section.language] as const,
   () => {
     const editor = editorRef.value
-    if (!editor) return
-    const nextValue = props.section.language === 'ST' ? props.section.stSource : props.section.xmlSource
-    if (editor.getValue() === nextValue) return
+    const monaco = monacoRef.value
+    if (!editor || !monaco) return
+    if (activeModelSectionId !== props.section.id) {
+      activateSection(props.section)
+      return
+    }
+    const model = editor.getModel()
+    if (!model) return
+    const expectedLanguage = sectionMonacoLanguage(props.section)
+    if (model.getLanguageId() !== expectedLanguage) {
+      monaco.editor.setModelLanguage(model, expectedLanguage)
+      editor.updateOptions({ readOnly: isReadOnly.value })
+    }
+    const nextValue = sectionSource(props.section)
+    if (isEmittingFromEditor || lastSyncedSource.get(props.section.id) === nextValue) return
+    lastSyncedSource.set(props.section.id, nextValue)
+    if (model.getValue() === nextValue) return
     const position = editor.getPosition()
     syncing = true
-    editor.setValue(nextValue)
-    if (position) editor.setPosition(position)
-    syncing = false
+    try {
+      editor.setValue(nextValue)
+      if (position) editor.setPosition(position)
+    } finally {
+      syncing = false
+    }
+    syncCursorFromEditor(editor)
     runFind(false)
-  }
+  },
+  { flush: 'post' }
 )
 
 watch(
   () => state.jump?.nonce,
   () => {
-    const jump = state.jump
-    if (!jump || jump.sectionId !== props.section.id) return
-    revealLine(jump.line, jump.column)
-  }
+    applyPendingJump()
+  },
+  { flush: 'post' }
 )
 
 // A language switch re-labels the context menu entries and the formatting provider. The model,

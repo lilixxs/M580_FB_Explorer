@@ -55,11 +55,18 @@ export default defineConfig({
     outDir: 'dist',
     assetsDir: 'assets',
     sourcemap: false,
-    chunkSizeWarningLimit: 6000
+    // Tightened from 6000 kB to match the measured Monaco editor.api core chunk (~2269 kB) with
+    // modest headroom so clean builds stay warning-free while bundle regressions trigger warnings.
+    chunkSizeWarningLimit: 2400
   },
   test: {
     environment: 'jsdom',
     include: ['tests/**/*.test.ts'],
-    restoreMocks: true
+    restoreMocks: true,
+    server: {
+      deps: {
+        inline: ['tdesign-vue-next']
+      }
+    }
   }
 })

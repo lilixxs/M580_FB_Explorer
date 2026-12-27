@@ -18,15 +18,15 @@ async function click(id: string) {
   await nextTick()
 }
 beforeEach(async () => {
-  setLocale('zh-CN')
-  loadDemoFile(0)
+  await setLocale('zh-CN')
+  await loadDemoFile(0)
   host = document.createElement('div')
   document.body.appendChild(host)
   app = createApp(TreePanel)
   app.mount(host)
   await nextTick()
 })
-afterEach(() => { app.unmount(); host.remove(); setLocale('zh-CN') })
+afterEach(async () => { app.unmount(); host.remove(); await setLocale('zh-CN') })
 
 describe('metadata draft editing', () => {
   it('does not modify document data until confirmation and cancels both fields', async () => {
@@ -61,7 +61,7 @@ describe('metadata draft editing', () => {
   it('preserves a draft across language changes without applying it', async () => {
     const original = state.doc!.fbName
     await input('功能块名称', 'Pending_Name')
-    setLocale('ja')
+    await setLocale('ja')
     await nextTick()
     expect(host.querySelector<HTMLInputElement>('.mono')!.value).toBe('Pending_Name')
     expect(state.doc!.fbName).toBe(original)
