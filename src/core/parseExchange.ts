@@ -237,11 +237,3 @@ export function parseExchange(rawXml: string, fileName = 'document.xdb'): Parsed
 
   return document_
 }
-
-export function detectKindFromFileName(fileName: string): ExchangeKind | null {
-  const lower = fileName.toLowerCase()
-  if (lower.endsWith('.xdb')) return 'xdb'
-  if (lower.endsWith('.xst')) return 'xst'
-  if (lower.endsWith('.xsy')) return 'xsy'
-  return null
-}
