@@ -98,7 +98,10 @@ const mockHarness = vi.hoisted(() => ({
 vi.mock('monaco-editor/esm/vs/editor/editor.worker?worker', () => ({
   default: class FakeWorker {}
 }))
-vi.mock('monaco-editor/esm/vs/editor/editor.all', () => ({}))
+vi.mock('../src/core/monacoCore', async () => {
+  const monaco = await import('monaco-editor/esm/vs/editor/editor.api')
+  return { monaco }
+})
 vi.mock('monaco-editor/esm/vs/basic-languages/xml/xml.contribution', () => ({}))
 vi.mock('monaco-editor/esm/vs/editor/editor.api', () => {
   function makeModel(initialValue: string, initialLanguage: string): MockModel {
@@ -320,9 +323,9 @@ function mountReactiveEditor(): void {
   app.mount(host)
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   mockHarness.reset()
-  setLocale('zh-CN')
+  await setLocale('zh-CN')
   loadExchangeXml(MULTI_SECTION_XML, 'MultiSecFB.xdb')
 })
 
@@ -466,7 +469,7 @@ describe('CodeEditor single Monaco instance with multi-ITextModel & sync guard',
     expect(firstDocModels.every((m) => !m.isDisposed())).toBe(true)
 
     // Loading a demo replaces state.doc and must dispose all previous models.
-    loadDemoFile(0)
+    await loadDemoFile(0)
     await nextTick()
 
     expect(firstDocModels.every((m) => m.isDisposed())).toBe(true)
@@ -499,7 +502,7 @@ describe('CodeEditor single Monaco instance with multi-ITextModel & sync guard',
     expect(mockHarness.completionRegisterCalls).toBe(1)
     expect(mockHarness.formattingRegisterCalls).toBe(1)
 
-    setLocale('en')
+    await setLocale('en')
     await nextTick()
 
     expect(mockHarness.createEditorCalls).toBe(1)
